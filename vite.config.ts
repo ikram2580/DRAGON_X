@@ -4,26 +4,18 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
-function resolveBasePath(): string {
+function resolveBasePath(command: 'build' | 'serve'): string {
   const explicit = process.env.VITE_BASE_PATH?.trim();
-  if (explicit) {
-    const normalized = `/${explicit.replace(/^\/+|\/+$/g, '')}/`.replace(/\/+/g, '/');
-    return normalized;
+  if (explicit && explicit !== '/') {
+    return `/${explicit.replace(/^\/+|\/+$/g, '')}/`.replace(/\/+/g, '/');
   }
 
-  if (process.env.GITHUB_ACTIONS === 'true' && process.env.GITHUB_REPOSITORY) {
-    const [owner = '', repo = ''] = process.env.GITHUB_REPOSITORY.split('/');
-    if (repo && repo.toLowerCase() !== `${owner.toLowerCase()}.github.io`) {
-      return `/${repo}/`;
-    }
-  }
-
-  return '/';
+  return command === 'build' ? '/DRAGON_X/' : '/';
 }
 
-export default defineConfig(() => {
+export default defineConfig(({command}) => {
   return {
-    base: resolveBasePath(),
+    base: resolveBasePath(command),
     plugins: [
       react(),
       tailwindcss(),
