@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Lock, ShieldCheck } from 'lucide-react';
 import { getDigitBallSrc, TELEGRAM_URL } from '../utils/signalEngine';
+import { LivingDragonOverlay } from './LivingDragonOverlay';
 
 interface DragonSignalHudProps {
   isOpen: boolean;
@@ -236,12 +237,11 @@ export function DragonSignalHud({
           className="relative w-[min(clamp(242px,60vw,292px),calc(100vw-24px))] aspect-[800/970] cursor-grab active:cursor-grabbing touch-none select-none"
           style={{ filter: 'drop-shadow(0 18px 28px rgba(0, 0, 0, 0.48))' }}
         >
-          {/* Rose Quartz Dragon Frame Overlay — kept unobstructed around the inner aperture */}
-          <img
+          {/* Living Rose Quartz Dragon Frame Overlay — serpentine motion, nostril smoke & fire breath */}
+          <LivingDragonOverlay
             src={`${import.meta.env.BASE_URL}assets/nexo/rose_dragon.png`}
-            alt="Rose Quartz Dragon frame"
-            draggable={false}
-            className="dragon-frame-art absolute inset-0 w-full h-full object-contain pointer-events-none z-[6]"
+            triggerFireSignal={revealKey}
+            isActiveCharge={isCharging || isSyncing}
           />
 
           {/* Inner Aperture HUD Content — cleanly inset so dragon wings, filigree & head stay completely visible */}
@@ -291,6 +291,7 @@ export function DragonSignalHud({
                 <div className="sonar-ring-rose" />
                 <div className="sonar-ring-rose w2" />
                 <div className="ring-gleam-rose" />
+                <div className="fire-forge-core absolute inset-0 rounded-full" />
                 <i className="shock-rose" />
                 <i className="shock-rose s2" />
                 <i className="shock-rose s3" />

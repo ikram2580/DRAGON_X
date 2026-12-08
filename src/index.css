@@ -202,6 +202,20 @@ body,
     0 4px 16px rgba(255, 108, 182, 0.18);
 }
 
+@keyframes fireForgeBurst {
+  0% { opacity: 0; transform: scale(0.35); }
+  28% { opacity: 0.95; transform: scale(1.06); }
+  100% { opacity: 0; transform: scale(1.45); }
+}
+
+.signal-stage-box.charging {
+  border-color: rgba(255, 206, 152, 0.78);
+  box-shadow:
+    inset 0 0 24px rgba(255, 128, 72, 0.42),
+    inset 0 0 12px rgba(255, 92, 168, 0.45),
+    0 0 22px rgba(255, 132, 82, 0.45);
+}
+
 .signal-stage-box.charging .hud-reactor-group {
   animation: reactorPulseCharge 0.32s ease-in-out infinite;
 }
@@ -212,6 +226,27 @@ body,
 
 .signal-stage-box.charging .tunnel-ring-rose {
   animation-duration: 1.4s;
+}
+
+.fire-forge-core {
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(255, 252, 232, 0.85) 0%,
+    rgba(255, 186, 108, 0.65) 28%,
+    rgba(255, 78, 138, 0.36) 58%,
+    transparent 82%
+  );
+  opacity: 0;
+  pointer-events: none;
+}
+
+.signal-stage-box.charging .fire-forge-core {
+  opacity: 0.85;
+  animation: corePulse 0.36s ease-in-out infinite;
+}
+
+.hud-reactor-group.revealed-state .fire-forge-core {
+  animation: fireForgeBurst 0.68s var(--ease-hud) forwards;
 }
 
 .corner-ticks-rose {

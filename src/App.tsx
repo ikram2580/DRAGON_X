@@ -5,6 +5,8 @@ import { PortalFxCanvas, PortalFxHandle } from './components/PortalFxCanvas';
 import { ReopenOrb } from './components/ReopenOrb';
 import {
   MIN_DEPOSIT_BALANCE,
+  REQUIRE_DEPOSIT_LOCK,
+  SITE_BACKGROUND_ORIGIN,
   SITE_BACKGROUND_URL,
   formatFullPeriod,
   getPeriodAndResult,
@@ -14,9 +16,11 @@ export default function App() {
   const fxRef = useRef<PortalFxHandle | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const verifyTimerRef = useRef<number | null>(null);
+  const verifiedDepositRef = useRef<boolean>(!REQUIRE_DEPOSIT_LOCK);
+  const checkingRef = useRef<boolean>(false);
 
   const [isOpen, setIsOpen] = useState(true);
-  const [isUnlocked, setIsUnlocked] = useState(false);
+  const [isUnlocked, setIsUnlocked] = useState(!REQUIRE_DEPOSIT_LOCK);
   const [isSyncing, setIsSyncing] = useState(false);
   const [lockError, setLockError] = useState(false);
   const [isCharging, setIsCharging] = useState(false);
@@ -55,11 +59,15 @@ export default function App() {
   }, []);
 
   const triggerSignalReveal = () => {
-    if (isCharging) return;
+    if (isCharging || (REQUIRE_DEPOSIT_LOCK && !verifiedDepositRef.current)) return;
     setIsCharging(true);
     setIsRevealed(false);
 
     const completeReveal = () => {
+      if (REQUIRE_DEPOSIT_LOCK && !verifiedDepositRef.current) {
+        setIsCharging(false);
+        return;
+      }
       const result = getPeriodAndResult();
       const fullPeriod = formatFullPeriod(result.hashCode);
       setDisplayedPeriod(fullPeriod);
@@ -77,48 +85,81 @@ export default function App() {
     }
   };
 
+  const isTrustedSiteUrl = (url: string) => {
+    try {
+      return new URL(url).origin === SITE_BACKGROUND_ORIGIN;
+    } catch {
+      return false;
+    }
+  };
+
   const checkRealBalance = () => {
-    if (isSyncing || isCharging) return;
-    if (isUnlocked) {
+    if (checkingRef.current || isSyncing || isCharging) return;
+    if (isUnlocked && (!REQUIRE_DEPOSIT_LOCK || verifiedDepositRef.current)) {
       triggerSignalReveal();
       return;
     }
 
+    checkingRef.current = true;
+    verifiedDepositRef.current = false;
+    setIsUnlocked(false);
+    setDisplayedNumber(null);
     setLockError(false);
     setIsSyncing(true);
 
     const iframe = document.getElementById('siteBackground') as HTMLIFrameElement | null;
+    const rawSrc = iframe?.getAttribute('src') || '';
+    const isTrustedOrigin = isTrustedSiteUrl(rawSrc);
+
+    if (iframe && !isTrustedOrigin) {
+      iframe.src = SITE_BACKGROUND_URL;
+    }
+
+    const finalizeLocked = () => {
+      checkingRef.current = false;
+      verifiedDepositRef.current = false;
+      setIsSyncing(false);
+      setIsUnlocked(false);
+      setDisplayedNumber(null);
+      setLockError(true);
+      if (iframe && !isTrustedSiteUrl(iframe.getAttribute('src') || '')) {
+        iframe.src = SITE_BACKGROUND_URL;
+      }
+    };
 
     try {
       let currentBalance = 0;
-      const iframeDocument = iframe?.contentDocument || iframe?.contentWindow?.document;
-      const balanceElement = iframeDocument?.querySelector('.balance, .amount, #balance') as HTMLElement | null;
 
-      if (balanceElement) {
-        const rawText = balanceElement.innerText || balanceElement.textContent || '';
-        currentBalance = parseFloat(rawText.replace(/[^0-9.]/g, '')) || 0;
+      if (isTrustedOrigin) {
+        const iframeDocument = iframe?.contentDocument || iframe?.contentWindow?.document;
+        const iframeHref = iframe?.contentWindow?.location?.href || '';
+        const sameTrustedOrigin = isTrustedSiteUrl(iframeHref);
+        const balanceElement = sameTrustedOrigin
+          ? (iframeDocument?.querySelector('.balance, .amount, #balance') as HTMLElement | null)
+          : null;
+
+        if (balanceElement) {
+          const rawText = balanceElement.innerText || balanceElement.textContent || '';
+          const parsed = parseFloat(rawText.replace(/[^0-9.]/g, ''));
+          currentBalance = Number.isFinite(parsed) ? parsed : 0;
+        }
       }
 
       verifyTimerRef.current = window.setTimeout(() => {
-        setIsSyncing(false);
         if (currentBalance >= MIN_DEPOSIT_BALANCE) {
+          checkingRef.current = false;
+          verifiedDepositRef.current = true;
+          setIsSyncing(false);
           setIsUnlocked(true);
           setLockError(false);
           triggerSignalReveal();
         } else {
-          setLockError(true);
-          if (iframe && !iframe.getAttribute('src')) {
-            iframe.src = SITE_BACKGROUND_URL;
-          }
+          finalizeLocked();
         }
       }, 3500);
     } catch {
       verifyTimerRef.current = window.setTimeout(() => {
-        setIsSyncing(false);
-        setLockError(true);
-        if (iframe && !iframe.getAttribute('src')) {
-          iframe.src = SITE_BACKGROUND_URL;
-        }
+        finalizeLocked();
       }, 3000);
     }
   };
@@ -172,7 +213,7 @@ export default function App() {
 
       <ReopenOrb
         visible={!isOpen}
-        displayedNumber={displayedNumber}
+        displayedNumber={isUnlocked ? displayedNumber : null}
         onReopen={handleReopen}
       />
     </main>
