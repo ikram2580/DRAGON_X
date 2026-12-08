@@ -1,0 +1,8 @@
+{
+  "name": "NEXO Rose Signal",
+  "description": "Rose Quartz Dragon floating signal HUD overlay with interactive portal reveal and draggable orb.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

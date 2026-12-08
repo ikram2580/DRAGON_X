@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="110" height="110" viewBox="0 0 110 110" role="img" aria-label="Number 9 glossy game ball">
+<style>
+.ball{transform-origin:55px 55px;animation:float 3.1s ease-in-out infinite}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-1.6px)}}
+.gloss{animation:shine 4.2s ease-in-out infinite}
+@keyframes shine{0%,100%{opacity:.55}50%{opacity:.95}}
+</style>
+<defs>
+ <radialGradient id="shell" cx="31%" cy="21%" r="83%"><stop stop-color="#ffffff"/><stop offset=".12" stop-color="#fff1f8"/><stop offset=".32" stop-color="#ff77ad"/><stop offset=".76" stop-color="#ff77ad"/><stop offset="1" stop-color="#b21862"/></radialGradient>
+ <radialGradient id="face" cx="34%" cy="25%" r="83%"><stop stop-color="#fff"/><stop offset=".75" stop-color="#f7f8fb"/><stop offset="1" stop-color="#d5d8e0"/></radialGradient>
+ <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".98"/><stop offset="1" stop-color="#fff" stop-opacity=".08"/></linearGradient>
+ <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur in="SourceAlpha" stdDeviation="2.1"/><feOffset dy="2"/><feComponentTransfer><feFuncA type="linear" slope=".32"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<g class="ball" filter="url(#shadow)">
+ <circle cx="55" cy="55" r="51.5" fill="url(#shell)" stroke="#ffe0f0" stroke-width="2.5"/>
+ <circle cx="55" cy="55" r="45" fill="none" stroke="#ff9ac9" stroke-opacity=".7" stroke-width="1.2"/>
+ <circle cx="55" cy="55" r="37" fill="url(#face)" stroke="#fff" stroke-width="2"/>
+ <circle cx="55" cy="55" r="34.5" fill="none" stroke="#ff9ac9" stroke-opacity=".22" stroke-width="1"/>
+ <ellipse class="gloss" cx="55" cy="8.5" rx="15.5" ry="5.8" fill="#fff"/>
+ <ellipse cx="8.5" cy="55" rx="5.5" ry="14.5" fill="#fff" fill-opacity=".88"/>
+ <ellipse cx="101.5" cy="55" rx="5.5" ry="14.5" fill="#fff" fill-opacity=".82"/>
+ <ellipse cx="55" cy="101.5" rx="15.5" ry="5.8" fill="#fff" fill-opacity=".9"/>
+ <path d="M20 28A42 42 0 0 1 79 14" fill="none" stroke="#fff" stroke-opacity=".74" stroke-width="2.4" stroke-linecap="round"/>
+ <path d="M27 18l2.3 5 5.2 2.2-5.2 2.1-2.3 5-2.1-5-5.1-2.1 5.1-2.2z" fill="#fff" opacity=".7"/>
+ <text x="55" y="75" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-size="55" font-weight="900" fill="#25bd7b" stroke="#078459" stroke-width=".65" paint-order="stroke" style="filter:drop-shadow(0 1px 1px rgba(0,0,0,.18))">9</text>
+</g></svg>
