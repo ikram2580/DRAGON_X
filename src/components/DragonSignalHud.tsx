@@ -1,8 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { getDigitBallSrc } from '../utils/signalEngine';
+import { Lock, ShieldCheck } from 'lucide-react';
+import { getDigitBallSrc, TELEGRAM_URL } from '../utils/signalEngine';
 
 interface DragonSignalHudProps {
   isOpen: boolean;
+  isUnlocked: boolean;
+  isSyncing: boolean;
+  lockError: boolean;
   isCharging: boolean;
   isRevealed: boolean;
   revealKey: number;
@@ -42,6 +46,9 @@ function spawnButtonRipple(e: React.PointerEvent<HTMLButtonElement>) {
 
 export function DragonSignalHud({
   isOpen,
+  isUnlocked,
+  isSyncing,
+  lockError,
   isCharging,
   isRevealed,
   revealKey,
@@ -260,12 +267,12 @@ export function DragonSignalHud({
               </strong>
             </div>
 
-            {/* Smaller, Lighter & Airy Center Signal Box (no direction text) */}
+            {/* Compact Center Signal Box — Lock/Verification or Unlocked Signal */}
             <div
               ref={stageRef}
               id="stageContainer"
-              className={`signal-stage-box relative w-[84%] max-w-[132px] h-[88px] rounded-[13px] overflow-hidden flex items-center justify-center z-[5] ${
-                isCharging ? 'charging' : ''
+              className={`signal-stage-box relative w-[88%] max-w-[144px] h-[112px] rounded-[13px] overflow-hidden flex items-center justify-center z-[5] ${
+                isCharging || isSyncing ? 'charging' : ''
               }`}
             >
               {/* Delicate Corner HUD Ticks */}
@@ -290,37 +297,102 @@ export function DragonSignalHud({
                 <i className="reticle-rose" />
               </div>
 
-              {/* Center Result Ball / Idle Symbol */}
-              <div className="relative z-[8] grid place-items-center">
-                {displayedNumber !== null ? (
+              {/* Center State: Syncing / Locked / Unlocked Signal */}
+              {isSyncing ? (
+                <div
+                  id="syncing-view"
+                  className="relative z-[8] w-full h-full px-2 py-1.5 flex flex-col items-center justify-center text-center gap-1.5 bg-[#140712]/55"
+                >
                   <div
-                    key={revealKey}
-                    className="ball-portal-enter grid place-items-center"
-                    aria-label={`Result ${displayedNumber}`}
+                    className="w-[30px] h-[30px] rounded-full grid place-items-center border border-[#ffd6ea]/75 bg-[#521539]/75 animate-pulse"
+                    style={{ boxShadow: '0 0 14px rgba(255, 92, 168, 0.55)' }}
                   >
-                    <img
-                      src={getDigitBallSrc(displayedNumber)}
-                      alt={`Result ${displayedNumber}`}
-                      draggable={false}
-                      className="result-ball-img w-[50px] h-[50px] object-contain"
-                    />
+                    <ShieldCheck className="w-4 h-4 text-[#ffe6f3]" strokeWidth={2.4} />
                   </div>
-                ) : (
+                  <div className="text-[7px] font-black tracking-[0.7px] text-[#ffe2f1] uppercase leading-tight">
+                    CHECKING...
+                  </div>
+                </div>
+              ) : !isUnlocked ? (
+                <div
+                  id="lock-view"
+                  className="relative z-[8] w-full h-full px-2 py-2 flex flex-col items-center justify-center text-center gap-1.5 bg-[#140611]/55"
+                >
                   <div
-                    className="w-[44px] h-[44px] rounded-full grid place-items-center border border-[#ffd6ea]/75 text-[22px] font-black text-[#fff7fb]"
-                    style={{
-                      background:
-                        'radial-gradient(ellipse at 36% 24%, rgba(255,255,255,0.65) 0 8%, transparent 30%), radial-gradient(ellipse at 50% 50%, rgba(255, 198, 228, 0.45), rgba(190, 38, 114, 0.62) 60%, rgba(56, 12, 38, 0.85) 100%)',
-                      boxShadow:
-                        '0 0 14px rgba(255, 120, 192, 0.55), inset 0 1px 4px rgba(255, 255, 255, 0.65)',
-                      textShadow: '0 1px 4px rgba(64, 8, 36, 0.8)',
-                    }}
-                    aria-label="Pending result"
+                    className="w-[32px] h-[32px] rounded-full grid place-items-center border border-[#ffc8e4]/90 bg-gradient-to-b from-[#ff7ac2]/40 to-[#4f1035]/85 shrink-0"
+                    style={{ boxShadow: '0 0 14px rgba(255, 92, 168, 0.58)' }}
                   >
-                    ₹
+                    <Lock className="w-[18px] h-[18px] text-[#fff4fa]" strokeWidth={2.5} />
                   </div>
-                )}
-              </div>
+
+                  <div className="flex flex-col items-center gap-[3px]">
+                    <div className="text-[6.6px] font-black tracking-[0.55px] text-[#fff2f9] uppercase leading-[1.35]">
+                      REGISTER NEW ACCOUNT
+                      <br />
+                      DEPOSIT 300 TK
+                    </div>
+                    {lockError && (
+                      <div
+                        id="error-msg"
+                        className="text-[5.8px] font-black tracking-[0.5px] uppercase text-[#ff8cc6] leading-none"
+                        style={{ textShadow: '0 0 8px rgba(255, 92, 168, 0.7)' }}
+                      >
+                        MIN 300 TK NEEDED
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="relative z-[8] grid place-items-center w-full h-full">
+                  {displayedNumber !== null ? (
+                    <div
+                      key={revealKey}
+                      className="ball-portal-enter grid place-items-center"
+                      aria-label={`Result ${displayedNumber}`}
+                    >
+                      <img
+                        src={getDigitBallSrc(displayedNumber)}
+                        alt={`Result ${displayedNumber}`}
+                        draggable={false}
+                        className="result-ball-img w-[50px] h-[50px] object-contain"
+                      />
+                    </div>
+                  ) : (
+                    <div
+                      className="w-[44px] h-[44px] rounded-full grid place-items-center border border-[#ffd6ea]/75 text-[22px] font-black text-[#fff7fb]"
+                      style={{
+                        background:
+                          'radial-gradient(ellipse at 36% 24%, rgba(255,255,255,0.65) 0 8%, transparent 30%), radial-gradient(ellipse at 50% 50%, rgba(255, 198, 228, 0.45), rgba(190, 38, 114, 0.62) 60%, rgba(56, 12, 38, 0.85) 100%)',
+                        boxShadow:
+                          '0 0 14px rgba(255, 120, 192, 0.55), inset 0 1px 4px rgba(255, 255, 255, 0.65)',
+                        textShadow: '0 1px 4px rgba(64, 8, 36, 0.8)',
+                      }}
+                      aria-label="Pending result"
+                    >
+                      ₹
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Icon-only Telegram Support Link (no visible username) */}
+              <a
+                href={TELEGRAM_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                onPointerDown={(e) => e.stopPropagation()}
+                aria-label="Telegram Support"
+                className="absolute bottom-1.5 right-1.5 z-[10] w-[20px] h-[20px] rounded-full grid place-items-center border border-[#7dd3fc]/65 bg-[#0c1c2e]/85 hover:bg-[#14304d]/95 transition-colors cursor-pointer"
+                style={{ boxShadow: '0 2px 8px rgba(14, 165, 233, 0.35)' }}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                  className="w-2.5 h-2.5 fill-[#38bdf8] -translate-x-[0.5px]"
+                >
+                  <path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z" />
+                </svg>
+              </a>
             </div>
 
             {/* Compact Lower Action Dock — Positioned above bottom dragon tail & wing curls */}
@@ -331,25 +403,35 @@ export function DragonSignalHud({
               <button
                 id="generateBtn"
                 type="button"
-                disabled={isCharging}
+                disabled={isCharging || isSyncing}
                 onPointerDown={spawnButtonRipple}
                 onClick={onGenerate}
-                className="btn-gleam relative overflow-hidden h-[30px] rounded-full border border-[#ffe5f2]/90 flex items-center justify-center gap-1 text-[8.5px] font-black tracking-[0.9px] text-white cursor-pointer whitespace-nowrap active:scale-95 transition-transform disabled:opacity-75 disabled:cursor-not-allowed"
+                className="btn-gleam relative overflow-hidden h-[30px] rounded-full border border-[#ffe5f2]/90 flex items-center justify-center gap-1 text-[8px] font-black tracking-[0.75px] text-white cursor-pointer whitespace-nowrap active:scale-95 transition-transform disabled:opacity-75 disabled:cursor-not-allowed"
                 style={{
-                  background: isCharging
-                    ? 'linear-gradient(180deg, #52183a, #24091a)'
-                    : 'linear-gradient(135deg, #ffd7ec, #f14e9b 45%, #871c58)',
-                  boxShadow: isCharging
-                    ? 'inset 0 0 0 1px rgba(255, 168, 214, 0.45)'
-                    : '0 4px 12px rgba(255, 81, 169, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.8)',
+                  background:
+                    isCharging || isSyncing
+                      ? 'linear-gradient(180deg, #52183a, #24091a)'
+                      : 'linear-gradient(135deg, #ffd7ec, #f14e9b 45%, #871c58)',
+                  boxShadow:
+                    isCharging || isSyncing
+                      ? 'inset 0 0 0 1px rgba(255, 168, 214, 0.45)'
+                      : '0 4px 12px rgba(255, 81, 169, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.8)',
                   textShadow: '0 1px 2px rgba(65, 4, 34, 0.85)',
                 }}
               >
                 <span className="text-[10px] leading-none">
-                  {isCharging || displayedNumber === null ? '✦' : '›'}
+                  {isCharging || isSyncing || !isUnlocked || displayedNumber === null ? '✦' : '›'}
                 </span>
                 <span>
-                  {isCharging ? '...' : displayedNumber === null ? 'START »' : 'NEXT »'}
+                  {isSyncing
+                    ? 'CHECKING...'
+                    : isCharging
+                      ? '...'
+                      : !isUnlocked
+                        ? 'ACTIVATE'
+                        : displayedNumber === null
+                          ? 'START »'
+                          : 'NEXT »'}
                 </span>
               </button>
 

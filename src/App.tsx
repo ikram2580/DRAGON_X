@@ -4,6 +4,8 @@ import { DragonSignalHud } from './components/DragonSignalHud';
 import { PortalFxCanvas, PortalFxHandle } from './components/PortalFxCanvas';
 import { ReopenOrb } from './components/ReopenOrb';
 import {
+  MIN_DEPOSIT_BALANCE,
+  SITE_BACKGROUND_URL,
   formatFullPeriod,
   getPeriodAndResult,
 } from './utils/signalEngine';
@@ -11,8 +13,12 @@ import {
 export default function App() {
   const fxRef = useRef<PortalFxHandle | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const verifyTimerRef = useRef<number | null>(null);
 
   const [isOpen, setIsOpen] = useState(true);
+  const [isUnlocked, setIsUnlocked] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [lockError, setLockError] = useState(false);
   const [isCharging, setIsCharging] = useState(false);
   const [isRevealed, setIsRevealed] = useState(false);
   const [flashKey, setFlashKey] = useState(0);
@@ -40,7 +46,15 @@ export default function App() {
     return () => window.clearInterval(intervalId);
   }, [displayedNumber]);
 
-  const handleGenerate = () => {
+  useEffect(() => {
+    return () => {
+      if (verifyTimerRef.current !== null) {
+        window.clearTimeout(verifyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const triggerSignalReveal = () => {
     if (isCharging) return;
     setIsCharging(true);
     setIsRevealed(false);
@@ -60,6 +74,52 @@ export default function App() {
       fxRef.current.triggerDeepPortalReveal(stageRef.current, completeReveal);
     } else {
       completeReveal();
+    }
+  };
+
+  const checkRealBalance = () => {
+    if (isSyncing || isCharging) return;
+    if (isUnlocked) {
+      triggerSignalReveal();
+      return;
+    }
+
+    setLockError(false);
+    setIsSyncing(true);
+
+    const iframe = document.getElementById('siteBackground') as HTMLIFrameElement | null;
+
+    try {
+      let currentBalance = 0;
+      const iframeDocument = iframe?.contentDocument || iframe?.contentWindow?.document;
+      const balanceElement = iframeDocument?.querySelector('.balance, .amount, #balance') as HTMLElement | null;
+
+      if (balanceElement) {
+        const rawText = balanceElement.innerText || balanceElement.textContent || '';
+        currentBalance = parseFloat(rawText.replace(/[^0-9.]/g, '')) || 0;
+      }
+
+      verifyTimerRef.current = window.setTimeout(() => {
+        setIsSyncing(false);
+        if (currentBalance >= MIN_DEPOSIT_BALANCE) {
+          setIsUnlocked(true);
+          setLockError(false);
+          triggerSignalReveal();
+        } else {
+          setLockError(true);
+          if (iframe && !iframe.getAttribute('src')) {
+            iframe.src = SITE_BACKGROUND_URL;
+          }
+        }
+      }, 3500);
+    } catch {
+      verifyTimerRef.current = window.setTimeout(() => {
+        setIsSyncing(false);
+        setLockError(true);
+        if (iframe && !iframe.getAttribute('src')) {
+          iframe.src = SITE_BACKGROUND_URL;
+        }
+      }, 3000);
     }
   };
 
@@ -97,13 +157,16 @@ export default function App() {
 
       <DragonSignalHud
         isOpen={isOpen}
+        isUnlocked={isUnlocked}
+        isSyncing={isSyncing}
+        lockError={lockError}
         isCharging={isCharging}
         isRevealed={isRevealed}
         revealKey={revealKey}
         displayedPeriod={displayedPeriod}
         displayedNumber={displayedNumber}
         stageRef={stageRef}
-        onGenerate={handleGenerate}
+        onGenerate={checkRealBalance}
         onClose={handleClose}
       />
 

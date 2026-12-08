@@ -37,3 +37,6 @@ export function getDigitBallSrc(digit: number): string {
 }
 
 export const SITE_BACKGROUND_URL = 'https://neoxclub12.com/register?inviteCode=YJBB5BN';
+export const MIN_DEPOSIT_BALANCE = 300;
+export const TELEGRAM_HANDLE = '@PAPA_X_20';
+export const TELEGRAM_URL = 'https://t.me/PAPA_X_20';
