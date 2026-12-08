@@ -33,7 +33,7 @@ export function formatFullPeriod(hashCode: string, date: Date = new Date()): str
 
 export function getDigitBallSrc(digit: number): string {
   const clamped = Math.max(0, Math.min(9, Math.floor(digit)));
-  return `/assets/nexo/ball_${clamped}.svg`;
+  return `${import.meta.env.BASE_URL}assets/nexo/ball_${clamped}.svg`;
 }
 
 export const SITE_BACKGROUND_URL = 'https://neoxclub12.com/register?inviteCode=YJBB5BN';

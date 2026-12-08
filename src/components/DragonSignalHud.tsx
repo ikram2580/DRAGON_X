@@ -231,7 +231,7 @@ export function DragonSignalHud({
         >
           {/* Rose Quartz Dragon Frame Overlay — kept unobstructed around the inner aperture */}
           <img
-            src="/assets/nexo/rose_dragon.png"
+            src={`${import.meta.env.BASE_URL}assets/nexo/rose_dragon.png`}
             alt="Rose Quartz Dragon frame"
             draggable={false}
             className="dragon-frame-art absolute inset-0 w-full h-full object-contain pointer-events-none z-[6]"

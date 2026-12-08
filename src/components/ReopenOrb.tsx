@@ -145,7 +145,7 @@ export function ReopenOrb({ visible, displayedNumber, onReopen }: ReopenOrbProps
         style={{ animationPlayState: isDragging ? 'paused' : 'running' }}
       >
         <img
-          src="/assets/nexo/mascot.jpg"
+          src={`${import.meta.env.BASE_URL}assets/nexo/mascot.jpg`}
           alt="NEXO mascot"
           draggable={false}
           className="relative z-[2] w-[44px] h-[44px] rounded-full object-cover border-2 border-[#ffe0f0]/90 shadow-[0_0_12px_rgba(255,92,168,0.7)] pointer-events-none"
