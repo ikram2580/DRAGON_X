@@ -187,88 +187,178 @@ export function LivingDragonOverlay({
     ro?.observe(canvas);
     window.addEventListener('resize', resize);
 
-    // Tail plume separation polygon (normalized 0..1) and natural spiral hinge pivot
-    const TAIL_PIVOT = { x: 0.752, y: 0.868 };
-    const TAIL_POLY: ReadonlyArray<readonly [number, number]> = [
-      [0.752, 0.868],
-      [0.788, 0.824],
-      [0.856, 0.786],
-      [0.908, 0.730],
-      [0.998, 0.730],
-      [0.998, 0.998],
-      [0.735, 0.998],
-      [0.735, 0.902],
-    ];
+    // Seamless continuous mesh renderer (WebGL1) so the tail joint never detaches and hair flows like wind
+    const MESH_COLS = 56;
+    const MESH_ROWS = 68;
+    const glCanvas = document.createElement('canvas');
+    const gl = glCanvas.getContext('webgl', {
+      alpha: true,
+      premultipliedAlpha: true,
+      antialias: true,
+      preserveDrawingBuffer: true,
+    });
 
-    let cachedIw = 0;
-    let cachedIh = 0;
-    let staticBodyCanvas: HTMLCanvasElement | null = null;
-    let tailSpriteCanvas: HTMLCanvasElement | null = null;
+    let glProgram: WebGLProgram | null = null;
+    let glVbo: WebGLBuffer | null = null;
+    let glIbo: WebGLBuffer | null = null;
+    let glTex: WebGLTexture | null = null;
+    let glIndexCount = 0;
+    let glTexUploaded = false;
+    let uTimeLoc: WebGLUniformLocation | null = null;
+    let uHairGustLoc: WebGLUniformLocation | null = null;
+    let uFireIntensityLoc: WebGLUniformLocation | null = null;
+    let uTailEnvLoc: WebGLUniformLocation | null = null;
+    let uTailProgressLoc: WebGLUniformLocation | null = null;
+    let uPadLoc: WebGLUniformLocation | null = null;
 
-    const buildTailSprites = () => {
-      if (!img.complete || img.naturalWidth <= 0) return;
-      const iw = img.naturalWidth;
-      const ih = img.naturalHeight;
-      if (cachedIw === iw && cachedIh === ih && staticBodyCanvas && tailSpriteCanvas) return;
-      cachedIw = iw;
-      cachedIh = ih;
+    if (gl) {
+      const vsSource = `
+        attribute vec2 aUv;
+        uniform float uTime;
+        uniform float uHairGust;
+        uniform float uFireIntensity;
+        uniform float uTailEnv;
+        uniform float uTailProgress;
+        uniform vec2 uPad;
+        varying vec2 vUv;
 
-      const px = iw * TAIL_PIVOT.x;
-      const py = ih * TAIL_PIVOT.y;
-      const jointRadius = iw * 0.042;
+        void main() {
+          vUv = aUv;
+          float u = aUv.x;
+          float v = aUv.y;
 
-      // Mask representing the full unbroken tail plume with a soft feathered joint at the hinge
-      const maskCanvas = document.createElement('canvas');
-      maskCanvas.width = iw;
-      maskCanvas.height = ih;
-      const mg = maskCanvas.getContext('2d');
-      if (!mg) return;
+          // 1) Strictly ONLY outermost hair / mane / fur wisps (head, skull, body scales & frame stay 100% STILL)
+          float leftHair = smoothstep(0.055, 0.005, u) * smoothstep(0.92, 0.85, v);
+          float rightSpineHair = smoothstep(0.925, 0.985, u) * smoothstep(0.73, 0.62, v);
+          float headManeHair = smoothstep(0.905, 0.985, u) * smoothstep(0.35, 0.12, v);
+          float topHair = smoothstep(0.052, 0.005, v);
+          float bottomHair = smoothstep(0.945, 0.995, v) * smoothstep(0.73, 0.64, u);
 
-      mg.beginPath();
-      TAIL_POLY.forEach(([nx, ny], idx) => {
-        if (idx === 0) mg.moveTo(nx * iw, ny * ih);
-        else mg.lineTo(nx * iw, ny * ih);
-      });
-      mg.closePath();
-      mg.fillStyle = '#fff';
-      mg.fill();
+          // Hard-lock the entire head, snout, brow, eye, nostrils, jaw & neck
+          float headLockX = 1.0 - smoothstep(0.55, 0.62, u) * (1.0 - smoothstep(0.84, 0.91, u));
+          float headLockY = 1.0 - smoothstep(0.045, 0.09, v) * (1.0 - smoothstep(0.26, 0.32, v));
+          float headGuard = clamp(max(headLockX, headLockY), 0.0, 1.0);
 
-      // Soften only the hinge boundary so rotating the tail never leaves a sharp line or gap
-      mg.save();
-      mg.globalCompositeOperation = 'destination-out';
-      const jointFade = mg.createRadialGradient(px, py, 0, px, py, jointRadius);
-      jointFade.addColorStop(0, 'rgba(0,0,0,0.95)');
-      jointFade.addColorStop(0.65, 'rgba(0,0,0,0.35)');
-      jointFade.addColorStop(1, 'rgba(0,0,0,0)');
-      mg.fillStyle = jointFade;
-      mg.beginPath();
-      mg.arc(px, py, jointRadius, 0, Math.PI * 2);
-      mg.fill();
-      mg.restore();
+          float wHair = min(
+            1.0,
+            max(max(leftHair, rightSpineHair), max(max(topHair, headManeHair), bottomHair))
+          ) * headGuard;
 
-      // 1) Static body with the tail plume cleanly separated
-      const bodyC = document.createElement('canvas');
-      bodyC.width = iw;
-      bodyC.height = ih;
-      const bg = bodyC.getContext('2d');
-      if (!bg) return;
-      bg.drawImage(img, 0, 0);
-      bg.globalCompositeOperation = 'destination-out';
-      bg.drawImage(maskCanvas, 0, 0);
+          float windAmp = 0.0030 + 0.0055 * uHairGust + 0.0018 * uFireIntensity;
+          float wind1 = sin(uTime * 2.4 + v * 11.0 - u * 7.0);
+          float wind2 = sin(uTime * 4.0 + u * 13.0 + v * 6.0);
+          float hairDx = wHair * windAmp * (wind1 * 0.72 + wind2 * 0.32);
+          float hairDy = wHair * windAmp * 0.55 * cos(uTime * 2.1 + u * 9.5 - v * 8.0);
 
-      // 2) Full unbroken tail plume sprite
-      const tailC = document.createElement('canvas');
-      tailC.width = iw;
-      tailC.height = ih;
-      const tg = tailC.getContext('2d');
-      if (!tg) return;
-      tg.drawImage(img, 0, 0);
-      tg.globalCompositeOperation = 'destination-in';
-      tg.drawImage(maskCanvas, 0, 0);
+          // 2) Continuous serpentine tail tip motion pinned strictly to 0 at the joint (0.745, 0.875)
+          float du = max(0.0, u - 0.745);
+          float dv = v - 0.875;
+          float rootLock = smoothstep(0.020, 0.155, du);
+          float flankGuard = smoothstep(0.740, 0.820, v);
+          float wTail = rootLock * flankGuard;
 
-      staticBodyCanvas = bodyC;
-      tailSpriteCanvas = tailC;
-    };
+          float tailDist = length(vec2(du, dv * 0.85));
+          float tailPhase = uTailProgress * 9.424778 - tailDist * 11.5;
+          float tailDx = uTailEnv * wTail * (0.011 * cos(tailPhase) + 0.006);
+          float tailDy = uTailEnv * wTail * (0.022 * sin(tailPhase));
+
+          float finalU = u + hairDx + tailDx;
+          float finalV = v + hairDy + tailDy;
+
+          float ndcX = ((uPad.x + finalU) / (1.0 + 2.0 * uPad.x)) * 2.0 - 1.0;
+          float ndcY = 1.0 - ((uPad.y + finalV) / (1.0 + 2.0 * uPad.y)) * 2.0;
+          gl_Position = vec4(ndcX, ndcY, 0.0, 1.0);
+        }
+      `;
+
+      const fsSource = `
+        precision mediump float;
+        uniform sampler2D uTex;
+        varying vec2 vUv;
+        void main() {
+          gl_FragColor = texture2D(uTex, vUv);
+        }
+      `;
+
+      const compileShader = (type: number, source: string) => {
+        const shader = gl.createShader(type);
+        if (!shader) return null;
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+          gl.deleteShader(shader);
+          return null;
+        }
+        return shader;
+      };
+
+      const vs = compileShader(gl.VERTEX_SHADER, vsSource);
+      const fs = compileShader(gl.FRAGMENT_SHADER, fsSource);
+      if (vs && fs) {
+        const prog = gl.createProgram();
+        if (prog) {
+          gl.attachShader(prog, vs);
+          gl.attachShader(prog, fs);
+          gl.linkProgram(prog);
+          if (gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+            glProgram = prog;
+            uTimeLoc = gl.getUniformLocation(prog, 'uTime');
+            uHairGustLoc = gl.getUniformLocation(prog, 'uHairGust');
+            uFireIntensityLoc = gl.getUniformLocation(prog, 'uFireIntensity');
+            uTailEnvLoc = gl.getUniformLocation(prog, 'uTailEnv');
+            uTailProgressLoc = gl.getUniformLocation(prog, 'uTailProgress');
+            uPadLoc = gl.getUniformLocation(prog, 'uPad');
+
+            const verts = new Float32Array((MESH_COLS + 1) * (MESH_ROWS + 1) * 2);
+            let vi = 0;
+            for (let r = 0; r <= MESH_ROWS; r++) {
+              const v = r / MESH_ROWS;
+              for (let c = 0; c <= MESH_COLS; c++) {
+                verts[vi++] = c / MESH_COLS;
+                verts[vi++] = v;
+              }
+            }
+
+            const indices = new Uint16Array(MESH_COLS * MESH_ROWS * 6);
+            let ii = 0;
+            for (let r = 0; r < MESH_ROWS; r++) {
+              for (let c = 0; c < MESH_COLS; c++) {
+                const i0 = r * (MESH_COLS + 1) + c;
+                const i1 = i0 + 1;
+                const i2 = i0 + (MESH_COLS + 1);
+                const i3 = i2 + 1;
+                indices[ii++] = i0;
+                indices[ii++] = i2;
+                indices[ii++] = i1;
+                indices[ii++] = i1;
+                indices[ii++] = i2;
+                indices[ii++] = i3;
+              }
+            }
+            glIndexCount = indices.length;
+
+            glVbo = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, glVbo);
+            gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
+
+            glIbo = gl.createBuffer();
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glIbo);
+            gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+
+            glTex = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D, glTex);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+          } else {
+            gl.deleteProgram(prog);
+          }
+        }
+        gl.deleteShader(vs);
+        gl.deleteShader(fs);
+      }
+    }
 
     const TAIL_CYCLE_SEC = 3.8;
     let lastTs = performance.now();
@@ -386,20 +476,20 @@ export function LivingDragonOverlay({
       const originY = (cssH - dragonH) / 2;
       const scaleRef = dragonW / 270;
 
-      // Occasional gentle flutter ONLY for the outer mane hairs / spines
+      // Occasional gentle wind gusts on the outer mane hairs / spines
       nextHairGustCooldown -= dt;
       if (nextHairGustCooldown <= 0) {
-        hairGustTimerRef.current = 1.4;
+        hairGustTimerRef.current = 1.6;
         nextHairGustCooldown = 3.2 + Math.random() * 2.6;
       }
       let hairGust = 0;
       if (hairGustTimerRef.current > 0) {
-        const progress = 1 - hairGustTimerRef.current / 1.4;
+        const progress = 1 - hairGustTimerRef.current / 1.6;
         hairGust = Math.sin(progress * Math.PI);
         hairGustTimerRef.current = Math.max(0, hairGustTimerRef.current - dt);
       }
 
-      // Periodic dragon tail whip (2-3 times per minute) — moves the whole tail plume unbroken
+      // Periodic dragon tail whip (2-3 times per minute) — continuous mesh pinned at joint
       nextTailSweepCooldown -= dt;
       if (nextTailSweepCooldown <= 0) {
         tailSweepTimerRef.current = TAIL_CYCLE_SEC;
@@ -435,195 +525,72 @@ export function LivingDragonOverlay({
         ? Math.sin(Math.min(1, breathTimerRef.current / 1.05) * Math.PI)
         : 0;
 
-      // Render dragon: body/head/frame stay 100% STILL; outer mane tips flutter; whole tail plume wags 2-3x/min
+      // Render dragon: seamless continuous mesh (zero cuts/seams, joint stays fused)
       if (img.complete && img.naturalWidth > 0) {
-        buildTailSprites();
-        const iw = img.naturalWidth;
-        const ih = img.naturalHeight;
+        if (gl && glProgram && glVbo && glIbo && glTex) {
+          if (!glTexUploaded) {
+            gl.bindTexture(gl.TEXTURE_2D, glTex);
+            gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+            glTexUploaded = true;
+          }
 
-        const L = 0.085;
-        const R = 0.895;
-        const T = 0.075;
-        const B = 0.882;
-        const TAIL_ZONE_X = 0.725;
-        const TAIL_ZONE_TOP = 0.725;
+          if (glCanvas.width !== canvas.width || glCanvas.height !== canvas.height) {
+            glCanvas.width = canvas.width;
+            glCanvas.height = canvas.height;
+          }
 
-        const baseSource: CanvasImageSource =
-          tailEnv > 0.005 && staticBodyCanvas ? staticBodyCanvas : img;
+          gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+          gl.disable(gl.DEPTH_TEST);
+          gl.disable(gl.CULL_FACE);
+          gl.clearColor(0, 0, 0, 0);
+          gl.clear(gl.COLOR_BUFFER_BIT);
 
-        // 1. Stationary dragon core + lower-right hinge (kept untouched & seamless)
-        ctx.drawImage(
-          baseSource,
-          iw * L,
-          ih * T,
-          iw * (R - L),
-          ih * (B - T),
-          originX + dragonW * L,
-          originY + dragonH * T,
-          dragonW * (R - L),
-          dragonH * (B - T)
-        );
+          gl.useProgram(glProgram);
+          gl.bindBuffer(gl.ARRAY_BUFFER, glVbo);
+          const aUvLoc = gl.getAttribLocation(glProgram, 'aUv');
+          gl.enableVertexAttribArray(aUvLoc);
+          gl.vertexAttribPointer(aUvLoc, 2, gl.FLOAT, false, 0, 0);
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glIbo);
 
-        // Keep right-body interior (x: R..1, y: TAIL_ZONE_TOP..B) clean when tail isn't active,
-        // and draw staticBodyCanvas there when tail IS whipping so the upper tail never doubles
-        ctx.drawImage(
-          baseSource,
-          iw * R,
-          ih * TAIL_ZONE_TOP,
-          iw * (1 - R),
-          ih * (B - TAIL_ZONE_TOP),
-          originX + dragonW * R,
-          originY + dragonH * TAIL_ZONE_TOP,
-          dragonW * (1 - R),
-          dragonH * (B - TAIL_ZONE_TOP)
-        );
-        ctx.drawImage(
-          baseSource,
-          iw * TAIL_ZONE_X,
-          ih * B,
-          iw * (1 - TAIL_ZONE_X),
-          ih * (1 - B),
-          originX + dragonW * TAIL_ZONE_X,
-          originY + dragonH * B,
-          dragonW * (1 - TAIL_ZONE_X),
-          dragonH * (1 - B)
-        );
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, glTex);
 
-        const swayAmp = (0.35 + hairGust * 1.9 + fireIntensity * 0.8) * scaleRef;
-        const HAIR_STEPS = 5;
+          gl.uniform1f(uTimeLoc, elapsed);
+          gl.uniform1f(uHairGustLoc, hairGust);
+          gl.uniform1f(uFireIntensityLoc, fireIntensity);
+          gl.uniform1f(uTailEnvLoc, tailEnv);
+          gl.uniform1f(uTailProgressLoc, tailProgress);
+          gl.uniform2f(uPadLoc, PAD_X, PAD_Y);
 
-        // 2. Top mane, antlers & dorsal spine tips (root anchored at y = T)
-        for (let s = 0; s < HAIR_STEPS; s++) {
-          const t0 = s / HAIR_STEPS;
-          const t1 = (s + 1) / HAIR_STEPS;
-          const y0 = T * (1 - t1);
-          const y1 = T * (1 - t0);
-          const tipWeight = Math.pow(t0, 1.35);
-          const dx = Math.sin(elapsed * 5.2 + t1 * 2.4) * swayAmp * tipWeight;
-          const dy = Math.cos(elapsed * 4.4 + t1 * 1.8) * swayAmp * 0.45 * tipWeight;
-          ctx.drawImage(
-            baseSource,
-            0,
-            ih * y0,
-            iw,
-            ih * (y1 - y0) + 0.5,
-            originX + dx,
-            originY + dragonH * y0 + dy,
-            dragonW,
-            dragonH * (y1 - y0) + 0.6
-          );
+          gl.drawElements(gl.TRIANGLES, glIndexCount, gl.UNSIGNED_SHORT, 0);
+          ctx.drawImage(glCanvas, 0, 0, cssW, cssH);
+        } else {
+          ctx.drawImage(img, originX, originY, dragonW, dragonH);
         }
 
-        // 3. Bottom-left outer coil hair tips ONLY (strictly left of TAIL_ZONE_X so tail is never sliced)
-        for (let s = 0; s < HAIR_STEPS; s++) {
-          const t0 = s / HAIR_STEPS;
-          const t1 = (s + 1) / HAIR_STEPS;
-          const y0 = B + (1 - B) * t0;
-          const y1 = B + (1 - B) * t1;
-          const tipWeight = Math.pow(t0, 1.45);
-          const dx = Math.sin(elapsed * 4.6 + t1 * 2.3 + 1.2) * swayAmp * 0.7 * tipWeight;
-          const dy = Math.sin(elapsed * 4.0 + t1 * 1.6) * swayAmp * 0.35 * tipWeight;
-          ctx.drawImage(
-            baseSource,
-            0,
-            ih * y0,
-            iw * TAIL_ZONE_X + 0.6,
-            ih * (y1 - y0) + 0.5,
-            originX + dx,
-            originY + dragonH * y0 + dy,
-            dragonW * TAIL_ZONE_X + 0.6,
-            dragonH * (y1 - y0) + 0.6
-          );
-        }
-
-        // 4. Left outer spine fins (root anchored at x = L)
-        for (let s = 0; s < HAIR_STEPS; s++) {
-          const t0 = s / HAIR_STEPS;
-          const t1 = (s + 1) / HAIR_STEPS;
-          const x0 = L * (1 - t1);
-          const x1 = L * (1 - t0);
-          const tipWeight = Math.pow(t0, 1.35);
-          const dx = Math.sin(elapsed * 4.6 + t1 * 2.2 + 0.8) * swayAmp * 0.65 * tipWeight;
-          const dy = Math.cos(elapsed * 5.0 + t1 * 2.5) * swayAmp * tipWeight;
-          ctx.drawImage(
-            baseSource,
-            iw * x0,
-            ih * T,
-            iw * (x1 - x0) + 0.5,
-            ih * (B - T),
-            originX + dragonW * x0 + dx,
-            originY + dragonH * T + dy,
-            dragonW * (x1 - x0) + 0.6,
-            dragonH * (B - T)
-          );
-        }
-
-        // 5. Right outer mane hair strictly ABOVE tail zone (y: T .. TAIL_ZONE_TOP)
-        for (let s = 0; s < HAIR_STEPS; s++) {
-          const t0 = s / HAIR_STEPS;
-          const t1 = (s + 1) / HAIR_STEPS;
-          const x0 = R + (1 - R) * t0;
-          const x1 = R + (1 - R) * t1;
-          const tipWeight = Math.pow(t0, 1.35);
-          const dx = Math.sin(elapsed * 5.4 + t1 * 2.4 + 2.1) * swayAmp * 0.7 * tipWeight;
-          const dy = Math.cos(elapsed * 4.9 + t1 * 2.1 + 0.5) * swayAmp * tipWeight;
-          ctx.drawImage(
-            baseSource,
-            iw * x0,
-            ih * T,
-            iw * (x1 - x0) + 0.5,
-            ih * (TAIL_ZONE_TOP - T),
-            originX + dragonW * x0 + dx,
-            originY + dragonH * T + dy,
-            dragonW * (x1 - x0) + 0.6,
-            dragonH * (TAIL_ZONE_TOP - T)
-          );
-        }
-
-        // 6. Whole unbroken tail plume whipping naturally around the spiral hinge joint
-        if (tailEnv > 0.005 && tailSpriteCanvas) {
-          const pivotX = originX + dragonW * TAIL_PIVOT.x;
-          const pivotY = originY + dragonH * TAIL_PIVOT.y;
-          const whipAngle =
-            tailEnv * (Math.sin(tailProgress * Math.PI * 3.0) * 0.21 - 0.04);
-          const tailScale = 1 + tailEnv * 0.045;
-
-          ctx.save();
-          ctx.translate(pivotX, pivotY);
-          ctx.rotate(whipAngle);
-          ctx.scale(tailScale, tailScale);
-          ctx.drawImage(
-            tailSpriteCanvas,
-            -dragonW * TAIL_PIVOT.x,
-            -dragonH * TAIL_PIVOT.y,
-            dragonW,
-            dragonH
-          );
-          ctx.restore();
-
-          // Compute live tip coordinates for shimmering tail-whip sparks
-          const relTipX = dragonW * (0.92 - TAIL_PIVOT.x) * tailScale;
-          const relTipY = dragonH * (0.86 - TAIL_PIVOT.y) * tailScale;
-          const tipX = pivotX + relTipX * Math.cos(whipAngle) - relTipY * Math.sin(whipAngle);
-          const tipY = pivotY + relTipX * Math.sin(whipAngle) + relTipY * Math.cos(whipAngle);
-
-          if (tailEnv > 0.16) {
-            nextTailSparkCooldown -= dt;
-            if (nextTailSparkCooldown <= 0) {
-              fires.push({
-                x: tipX + (Math.random() - 0.5) * 8 * scaleRef,
-                y: tipY + (Math.random() - 0.5) * 8 * scaleRef,
-                vx: (8 + Math.random() * 14) * scaleRef,
-                vy: (-8 - Math.random() * 14) * scaleRef,
-                size: (5 + Math.random() * 4.5) * scaleRef,
-                endSize: 1.3 * scaleRef,
-                alpha: 0.78 * tailEnv,
-                life: 0,
-                maxLife: 0.55 + Math.random() * 0.35,
-                kind: 'aura',
-              });
-              nextTailSparkCooldown = 0.08;
-            }
+        // Emit subtle shimmering trail sparks from the waving tail tip
+        if (tailEnv > 0.16) {
+          const tailDist = 0.2;
+          const tailPhase = tailProgress * 9.424778 - tailDist * 11.5;
+          const tipX =
+            originX + dragonW * (0.93 + tailEnv * (0.017 * Math.cos(tailPhase) + 0.01));
+          const tipY = originY + dragonH * (0.85 + tailEnv * (0.034 * Math.sin(tailPhase)));
+          nextTailSparkCooldown -= dt;
+          if (nextTailSparkCooldown <= 0) {
+            fires.push({
+              x: tipX + (Math.random() - 0.5) * 8 * scaleRef,
+              y: tipY + (Math.random() - 0.5) * 8 * scaleRef,
+              vx: (8 + Math.random() * 14) * scaleRef,
+              vy: (-8 - Math.random() * 14) * scaleRef,
+              size: (5 + Math.random() * 4.5) * scaleRef,
+              endSize: 1.3 * scaleRef,
+              alpha: 0.78 * tailEnv,
+              life: 0,
+              maxLife: 0.55 + Math.random() * 0.35,
+              kind: 'aura',
+            });
+            nextTailSparkCooldown = 0.08;
           }
         }
       }
@@ -790,6 +757,13 @@ export function LivingDragonOverlay({
       cancelAnimationFrame(rafId);
       ro?.disconnect();
       window.removeEventListener('resize', resize);
+      if (gl) {
+        if (glTex) gl.deleteTexture(glTex);
+        if (glVbo) gl.deleteBuffer(glVbo);
+        if (glIbo) gl.deleteBuffer(glIbo);
+        if (glProgram) gl.deleteProgram(glProgram);
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+      }
     };
   }, [src]);
 
