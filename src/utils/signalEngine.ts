@@ -7,8 +7,8 @@ export interface SignalResult {
   singleNum: number;
 }
 
-const B_POOL = [5, 6, 7, 8, 9] as const;
-const S_POOL = [0, 1, 2, 3, 4] as const;
+const B_POOL = Object.freeze([5, 6, 7, 8, 9] as const);
+const S_POOL = Object.freeze([0, 1, 2, 3, 4] as const);
 
 export function getPeriodAndResult(date: Date = new Date()): SignalResult {
   const utcHours = date.getUTCHours();
@@ -38,7 +38,27 @@ export function getDigitBallSrc(digit: number): string {
 
 export const SITE_BACKGROUND_URL = 'https://neoxclub12.com/register?inviteCode=YJBB5BN';
 export const SITE_BACKGROUND_ORIGIN = 'https://neoxclub12.com';
+export const SAFE_IFRAME_SANDBOX =
+  'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox';
 export const REQUIRE_DEPOSIT_LOCK = true;
 export const MIN_DEPOSIT_BALANCE = 300;
 export const TELEGRAM_HANDLE = '@PAPA_X_20';
 export const TELEGRAM_URL = 'https://t.me/PAPA_X_20';
+
+export function isSafeTrustedSiteUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'https:' && parsed.origin === SITE_BACKGROUND_ORIGIN;
+  } catch {
+    return false;
+  }
+}
+
+export function isSafeTelegramUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'https:' && parsed.hostname === 't.me';
+  } catch {
+    return false;
+  }
+}

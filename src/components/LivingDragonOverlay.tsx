@@ -187,13 +187,96 @@ export function LivingDragonOverlay({
     ro?.observe(canvas);
     window.addEventListener('resize', resize);
 
-    const TAIL_CYCLE_SEC = 4.2;
+    // Tail plume separation polygon (normalized 0..1) and natural spiral hinge pivot
+    const TAIL_PIVOT = { x: 0.752, y: 0.868 };
+    const TAIL_POLY: ReadonlyArray<readonly [number, number]> = [
+      [0.752, 0.868],
+      [0.788, 0.824],
+      [0.856, 0.786],
+      [0.908, 0.730],
+      [0.998, 0.730],
+      [0.998, 0.998],
+      [0.735, 0.998],
+      [0.735, 0.902],
+    ];
+
+    let cachedIw = 0;
+    let cachedIh = 0;
+    let staticBodyCanvas: HTMLCanvasElement | null = null;
+    let tailSpriteCanvas: HTMLCanvasElement | null = null;
+
+    const buildTailSprites = () => {
+      if (!img.complete || img.naturalWidth <= 0) return;
+      const iw = img.naturalWidth;
+      const ih = img.naturalHeight;
+      if (cachedIw === iw && cachedIh === ih && staticBodyCanvas && tailSpriteCanvas) return;
+      cachedIw = iw;
+      cachedIh = ih;
+
+      const px = iw * TAIL_PIVOT.x;
+      const py = ih * TAIL_PIVOT.y;
+      const jointRadius = iw * 0.042;
+
+      // Mask representing the full unbroken tail plume with a soft feathered joint at the hinge
+      const maskCanvas = document.createElement('canvas');
+      maskCanvas.width = iw;
+      maskCanvas.height = ih;
+      const mg = maskCanvas.getContext('2d');
+      if (!mg) return;
+
+      mg.beginPath();
+      TAIL_POLY.forEach(([nx, ny], idx) => {
+        if (idx === 0) mg.moveTo(nx * iw, ny * ih);
+        else mg.lineTo(nx * iw, ny * ih);
+      });
+      mg.closePath();
+      mg.fillStyle = '#fff';
+      mg.fill();
+
+      // Soften only the hinge boundary so rotating the tail never leaves a sharp line or gap
+      mg.save();
+      mg.globalCompositeOperation = 'destination-out';
+      const jointFade = mg.createRadialGradient(px, py, 0, px, py, jointRadius);
+      jointFade.addColorStop(0, 'rgba(0,0,0,0.95)');
+      jointFade.addColorStop(0.65, 'rgba(0,0,0,0.35)');
+      jointFade.addColorStop(1, 'rgba(0,0,0,0)');
+      mg.fillStyle = jointFade;
+      mg.beginPath();
+      mg.arc(px, py, jointRadius, 0, Math.PI * 2);
+      mg.fill();
+      mg.restore();
+
+      // 1) Static body with the tail plume cleanly separated
+      const bodyC = document.createElement('canvas');
+      bodyC.width = iw;
+      bodyC.height = ih;
+      const bg = bodyC.getContext('2d');
+      if (!bg) return;
+      bg.drawImage(img, 0, 0);
+      bg.globalCompositeOperation = 'destination-out';
+      bg.drawImage(maskCanvas, 0, 0);
+
+      // 2) Full unbroken tail plume sprite
+      const tailC = document.createElement('canvas');
+      tailC.width = iw;
+      tailC.height = ih;
+      const tg = tailC.getContext('2d');
+      if (!tg) return;
+      tg.drawImage(img, 0, 0);
+      tg.globalCompositeOperation = 'destination-in';
+      tg.drawImage(maskCanvas, 0, 0);
+
+      staticBodyCanvas = bodyC;
+      tailSpriteCanvas = tailC;
+    };
+
+    const TAIL_CYCLE_SEC = 3.8;
     let lastTs = performance.now();
     let elapsed = 0;
     let nextSmokeCooldown = 0.55;
     let nextFireCooldown = 3.2;
     let nextHairGustCooldown = 2.8;
-    let nextTailSweepCooldown = 4.2; // Initial sweep shortly after load, then ~once per minute
+    let nextTailSweepCooldown = 4.2; // Initial sweep shortly after load, then 2-3 times per minute
     let nextManeCooldown = 0.32;
     let nextEyeSparkCooldown = 0.14;
     let nextTailSparkCooldown = 0.08;
@@ -316,18 +399,17 @@ export function LivingDragonOverlay({
         hairGustTimerRef.current = Math.max(0, hairGustTimerRef.current - dt);
       }
 
-      // Periodic snake-like tail unfurl -> sweep outside box -> curl back in (~once per minute)
+      // Periodic dragon tail whip (2-3 times per minute) — moves the whole tail plume unbroken
       nextTailSweepCooldown -= dt;
       if (nextTailSweepCooldown <= 0) {
         tailSweepTimerRef.current = TAIL_CYCLE_SEC;
-        nextTailSweepCooldown = 48 + Math.random() * 16;
+        nextTailSweepCooldown = 19 + Math.random() * 8;
       }
       let tailEnv = 0;
       let tailProgress = 0;
       if (tailSweepTimerRef.current > 0) {
         tailProgress = 1 - tailSweepTimerRef.current / TAIL_CYCLE_SEC;
-        // Smooth bell curve: cleanly reaches 0 at start and end so tail tucks back seamlessly
-        tailEnv = Math.pow(Math.sin(tailProgress * Math.PI), 0.85);
+        tailEnv = Math.pow(Math.sin(tailProgress * Math.PI), 0.9);
         tailSweepTimerRef.current = Math.max(0, tailSweepTimerRef.current - dt);
       }
 
@@ -353,19 +435,25 @@ export function LivingDragonOverlay({
         ? Math.sin(Math.min(1, breathTimerRef.current / 1.05) * Math.PI)
         : 0;
 
-      // Render dragon: body/head/frame stay 100% STILL; outer hair strips flutter & bottom tail sweeps occasionally
+      // Render dragon: body/head/frame stay 100% STILL; outer mane tips flutter; whole tail plume wags 2-3x/min
       if (img.complete && img.naturalWidth > 0) {
+        buildTailSprites();
         const iw = img.naturalWidth;
         const ih = img.naturalHeight;
 
         const L = 0.085;
         const R = 0.895;
         const T = 0.075;
-        const B = 0.882; // Exact bottom edge of stationary metallic box frame
+        const B = 0.882;
+        const TAIL_ZONE_X = 0.725;
+        const TAIL_ZONE_TOP = 0.725;
 
-        // 1. Solid stationary dragon body, head & frame core (zero movement)
+        const baseSource: CanvasImageSource =
+          tailEnv > 0.005 && staticBodyCanvas ? staticBodyCanvas : img;
+
+        // 1. Stationary dragon core + lower-right hinge (kept untouched & seamless)
         ctx.drawImage(
-          img,
+          baseSource,
           iw * L,
           ih * T,
           iw * (R - L),
@@ -376,10 +464,35 @@ export function LivingDragonOverlay({
           dragonH * (B - T)
         );
 
+        // Keep right-body interior (x: R..1, y: TAIL_ZONE_TOP..B) clean when tail isn't active,
+        // and draw staticBodyCanvas there when tail IS whipping so the upper tail never doubles
+        ctx.drawImage(
+          baseSource,
+          iw * R,
+          ih * TAIL_ZONE_TOP,
+          iw * (1 - R),
+          ih * (B - TAIL_ZONE_TOP),
+          originX + dragonW * R,
+          originY + dragonH * TAIL_ZONE_TOP,
+          dragonW * (1 - R),
+          dragonH * (B - TAIL_ZONE_TOP)
+        );
+        ctx.drawImage(
+          baseSource,
+          iw * TAIL_ZONE_X,
+          ih * B,
+          iw * (1 - TAIL_ZONE_X),
+          ih * (1 - B),
+          originX + dragonW * TAIL_ZONE_X,
+          originY + dragonH * B,
+          dragonW * (1 - TAIL_ZONE_X),
+          dragonH * (1 - B)
+        );
+
         const swayAmp = (0.35 + hairGust * 1.9 + fireIntensity * 0.8) * scaleRef;
         const HAIR_STEPS = 5;
 
-        // 2. Top mane, antlers & dorsal spine tips (root anchored at y = T, tips sway softly)
+        // 2. Top mane, antlers & dorsal spine tips (root anchored at y = T)
         for (let s = 0; s < HAIR_STEPS; s++) {
           const t0 = s / HAIR_STEPS;
           const t1 = (s + 1) / HAIR_STEPS;
@@ -389,7 +502,7 @@ export function LivingDragonOverlay({
           const dx = Math.sin(elapsed * 5.2 + t1 * 2.4) * swayAmp * tipWeight;
           const dy = Math.cos(elapsed * 4.4 + t1 * 1.8) * swayAmp * 0.45 * tipWeight;
           ctx.drawImage(
-            img,
+            baseSource,
             0,
             ih * y0,
             iw,
@@ -401,61 +514,26 @@ export function LivingDragonOverlay({
           );
         }
 
-        // 3. Bottom articulated tail (extends outward around the bottom of the box & tucks back in)
-        const TAIL_SLICES = 18;
-        let lastTailTipX = originX + dragonW * 0.68;
-        let lastTailTipY = originY + dragonH * 0.94;
-        for (let s = 0; s < TAIL_SLICES; s++) {
-          const t0 = s / TAIL_SLICES;
-          const t1 = (s + 1) / TAIL_SLICES;
+        // 3. Bottom-left outer coil hair tips ONLY (strictly left of TAIL_ZONE_X so tail is never sliced)
+        for (let s = 0; s < HAIR_STEPS; s++) {
+          const t0 = s / HAIR_STEPS;
+          const t1 = (s + 1) / HAIR_STEPS;
           const y0 = B + (1 - B) * t0;
           const y1 = B + (1 - B) * t1;
-
-          const tailWeight = Math.pow(t0, 1.12);
-          const hairWeight = Math.pow(t0, 1.4);
-
-          const idleHairDx = Math.sin(elapsed * 4.8 + t1 * 2.6 + 1.4) * swayAmp * hairWeight;
-          const idleHairDy = Math.sin(elapsed * 4.1 + t1 * 1.7) * swayAmp * 0.45 * hairWeight;
-
-          // Snake-like outward extension + multi-directional S-wave sweep around the box bottom
-          const extendY = tailEnv * tailWeight * 17 * scaleRef;
-          const sweepX =
-            tailEnv *
-            tailWeight *
-            Math.sin(tailProgress * Math.PI * 2.6 - t0 * 3.1) *
-            21 *
-            scaleRef;
-          const spreadW = dragonW * (1 + tailEnv * tailWeight * 0.11);
-          const drawX = originX - (spreadW - dragonW) * 0.5 + sweepX + idleHairDx;
-          const drawY = originY + dragonH * y0 + extendY + idleHairDy;
-          const drawH = dragonH * (y1 - y0) + 0.7 + tailEnv * (17 * scaleRef / TAIL_SLICES);
-
-          ctx.drawImage(img, 0, ih * y0, iw, ih * (y1 - y0) + 0.5, drawX, drawY, spreadW, drawH);
-
-          if (s === TAIL_SLICES - 5) {
-            lastTailTipX = drawX + spreadW * (0.5 + 0.3 * Math.cos(tailProgress * Math.PI * 2));
-            lastTailTipY = drawY;
-          }
-        }
-
-        // Emit subtle shimmering trail sparks from the sweeping tail while extended
-        if (tailEnv > 0.18) {
-          nextTailSparkCooldown -= dt;
-          if (nextTailSparkCooldown <= 0) {
-            fires.push({
-              x: lastTailTipX + (Math.random() - 0.5) * 14 * scaleRef,
-              y: lastTailTipY + (Math.random() - 0.5) * 6 * scaleRef,
-              vx: (Math.random() - 0.5) * 18 * scaleRef,
-              vy: (-8 - Math.random() * 14) * scaleRef,
-              size: (5.5 + Math.random() * 4.5) * scaleRef,
-              endSize: 1.4 * scaleRef,
-              alpha: 0.76 * tailEnv,
-              life: 0,
-              maxLife: 0.55 + Math.random() * 0.35,
-              kind: 'aura',
-            });
-            nextTailSparkCooldown = 0.08;
-          }
+          const tipWeight = Math.pow(t0, 1.45);
+          const dx = Math.sin(elapsed * 4.6 + t1 * 2.3 + 1.2) * swayAmp * 0.7 * tipWeight;
+          const dy = Math.sin(elapsed * 4.0 + t1 * 1.6) * swayAmp * 0.35 * tipWeight;
+          ctx.drawImage(
+            baseSource,
+            0,
+            ih * y0,
+            iw * TAIL_ZONE_X + 0.6,
+            ih * (y1 - y0) + 0.5,
+            originX + dx,
+            originY + dragonH * y0 + dy,
+            dragonW * TAIL_ZONE_X + 0.6,
+            dragonH * (y1 - y0) + 0.6
+          );
         }
 
         // 4. Left outer spine fins (root anchored at x = L)
@@ -468,7 +546,7 @@ export function LivingDragonOverlay({
           const dx = Math.sin(elapsed * 4.6 + t1 * 2.2 + 0.8) * swayAmp * 0.65 * tipWeight;
           const dy = Math.cos(elapsed * 5.0 + t1 * 2.5) * swayAmp * tipWeight;
           ctx.drawImage(
-            img,
+            baseSource,
             iw * x0,
             ih * T,
             iw * (x1 - x0) + 0.5,
@@ -480,7 +558,7 @@ export function LivingDragonOverlay({
           );
         }
 
-        // 5. Right outer mane hair & spine fins (root anchored at x = R)
+        // 5. Right outer mane hair strictly ABOVE tail zone (y: T .. TAIL_ZONE_TOP)
         for (let s = 0; s < HAIR_STEPS; s++) {
           const t0 = s / HAIR_STEPS;
           const t1 = (s + 1) / HAIR_STEPS;
@@ -490,16 +568,63 @@ export function LivingDragonOverlay({
           const dx = Math.sin(elapsed * 5.4 + t1 * 2.4 + 2.1) * swayAmp * 0.7 * tipWeight;
           const dy = Math.cos(elapsed * 4.9 + t1 * 2.1 + 0.5) * swayAmp * tipWeight;
           ctx.drawImage(
-            img,
+            baseSource,
             iw * x0,
             ih * T,
             iw * (x1 - x0) + 0.5,
-            ih * (B - T),
+            ih * (TAIL_ZONE_TOP - T),
             originX + dragonW * x0 + dx,
             originY + dragonH * T + dy,
             dragonW * (x1 - x0) + 0.6,
-            dragonH * (B - T)
+            dragonH * (TAIL_ZONE_TOP - T)
           );
+        }
+
+        // 6. Whole unbroken tail plume whipping naturally around the spiral hinge joint
+        if (tailEnv > 0.005 && tailSpriteCanvas) {
+          const pivotX = originX + dragonW * TAIL_PIVOT.x;
+          const pivotY = originY + dragonH * TAIL_PIVOT.y;
+          const whipAngle =
+            tailEnv * (Math.sin(tailProgress * Math.PI * 3.0) * 0.21 - 0.04);
+          const tailScale = 1 + tailEnv * 0.045;
+
+          ctx.save();
+          ctx.translate(pivotX, pivotY);
+          ctx.rotate(whipAngle);
+          ctx.scale(tailScale, tailScale);
+          ctx.drawImage(
+            tailSpriteCanvas,
+            -dragonW * TAIL_PIVOT.x,
+            -dragonH * TAIL_PIVOT.y,
+            dragonW,
+            dragonH
+          );
+          ctx.restore();
+
+          // Compute live tip coordinates for shimmering tail-whip sparks
+          const relTipX = dragonW * (0.92 - TAIL_PIVOT.x) * tailScale;
+          const relTipY = dragonH * (0.86 - TAIL_PIVOT.y) * tailScale;
+          const tipX = pivotX + relTipX * Math.cos(whipAngle) - relTipY * Math.sin(whipAngle);
+          const tipY = pivotY + relTipX * Math.sin(whipAngle) + relTipY * Math.cos(whipAngle);
+
+          if (tailEnv > 0.16) {
+            nextTailSparkCooldown -= dt;
+            if (nextTailSparkCooldown <= 0) {
+              fires.push({
+                x: tipX + (Math.random() - 0.5) * 8 * scaleRef,
+                y: tipY + (Math.random() - 0.5) * 8 * scaleRef,
+                vx: (8 + Math.random() * 14) * scaleRef,
+                vy: (-8 - Math.random() * 14) * scaleRef,
+                size: (5 + Math.random() * 4.5) * scaleRef,
+                endSize: 1.3 * scaleRef,
+                alpha: 0.78 * tailEnv,
+                life: 0,
+                maxLife: 0.55 + Math.random() * 0.35,
+                kind: 'aura',
+              });
+              nextTailSparkCooldown = 0.08;
+            }
+          }
         }
       }
 

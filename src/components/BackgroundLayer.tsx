@@ -1,5 +1,9 @@
 import { useEffect, useRef } from 'react';
-import { SITE_BACKGROUND_URL } from '../utils/signalEngine';
+import {
+  SAFE_IFRAME_SANDBOX,
+  SITE_BACKGROUND_URL,
+  isSafeTrustedSiteUrl,
+} from '../utils/signalEngine';
 
 interface Bubble {
   x: number;
@@ -136,7 +140,8 @@ export function BackgroundLayer() {
       <iframe
         id="siteBackground"
         title="Website background"
-        src={SITE_BACKGROUND_URL}
+        src={isSafeTrustedSiteUrl(SITE_BACKGROUND_URL) ? SITE_BACKGROUND_URL : 'about:blank'}
+        sandbox={SAFE_IFRAME_SANDBOX}
         referrerPolicy="no-referrer"
         allow="autoplay; clipboard-read; clipboard-write; fullscreen"
         loading="eager"
@@ -157,9 +162,6 @@ export function BackgroundLayer() {
         <div className="bg-hex-mask absolute inset-0 overflow-hidden">
           <i className="bg-hex-pattern block absolute left-0 right-0 -top-[98px] h-[calc(100%+98px)]" />
         </div>
-        <div
-          className="bg-radar-sweep absolute left-1/2 top-1/2 w-[105vmax] h-[105vmax] -ml-[52.5vmax] -mt-[52.5vmax] rounded-full"
-        />
         <canvas ref={bubbleCanvasRef} className="absolute inset-0 w-full h-full" />
       </div>
     </>

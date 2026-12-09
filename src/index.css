@@ -163,14 +163,6 @@ body,
   mask-image: radial-gradient(ellipse 88% 78% at 50% 48%, rgba(0, 0, 0, 0.65) 10%, transparent 82%);
 }
 
-.bg-radar-sweep {
-  background: conic-gradient(from 0deg, transparent 0deg, transparent 295deg, rgba(255, 92, 168, 0.16) 346deg, rgba(255, 184, 220, 0.28) 360deg);
-  -webkit-mask-image: radial-gradient(circle, #000 0%, transparent 56%);
-  mask-image: radial-gradient(circle, #000 0%, transparent 56%);
-  animation: spinCW 6s linear infinite;
-  will-change: transform;
-}
-
 .hud-anim-float {
   animation: hudFloat 5.5s ease-in-out infinite;
 }

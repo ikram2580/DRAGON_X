@@ -6,10 +6,11 @@ import { ReopenOrb } from './components/ReopenOrb';
 import {
   MIN_DEPOSIT_BALANCE,
   REQUIRE_DEPOSIT_LOCK,
-  SITE_BACKGROUND_ORIGIN,
+  SAFE_IFRAME_SANDBOX,
   SITE_BACKGROUND_URL,
   formatFullPeriod,
   getPeriodAndResult,
+  isSafeTrustedSiteUrl,
 } from './utils/signalEngine';
 
 export default function App() {
@@ -58,6 +59,45 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    const enforceIframeIntegrity = () => {
+      const iframe = document.getElementById('siteBackground') as HTMLIFrameElement | null;
+      if (!iframe) return;
+
+      const currentSrc = iframe.getAttribute('src') || '';
+      const currentSandbox = iframe.getAttribute('sandbox') || '';
+      const srcTampered = !isSafeTrustedSiteUrl(currentSrc);
+      const sandboxTampered = currentSandbox !== SAFE_IFRAME_SANDBOX;
+
+      if (srcTampered || sandboxTampered) {
+        if (srcTampered) {
+          iframe.setAttribute('src', SITE_BACKGROUND_URL);
+        }
+        if (sandboxTampered) {
+          iframe.setAttribute('sandbox', SAFE_IFRAME_SANDBOX);
+        }
+        checkingRef.current = false;
+        verifiedDepositRef.current = false;
+        setIsSyncing(false);
+        setIsUnlocked(false);
+        setDisplayedNumber(null);
+        setLockError(true);
+      }
+    };
+
+    enforceIframeIntegrity();
+    const iframe = document.getElementById('siteBackground');
+    if (!iframe) return;
+
+    const observer = new MutationObserver(enforceIframeIntegrity);
+    observer.observe(iframe, {
+      attributes: true,
+      attributeFilter: ['src', 'sandbox'],
+    });
+
+    return () => observer.disconnect();
+  }, []);
+
   const triggerSignalReveal = () => {
     if (isCharging || (REQUIRE_DEPOSIT_LOCK && !verifiedDepositRef.current)) return;
     setIsCharging(true);
@@ -85,13 +125,7 @@ export default function App() {
     }
   };
 
-  const isTrustedSiteUrl = (url: string) => {
-    try {
-      return new URL(url).origin === SITE_BACKGROUND_ORIGIN;
-    } catch {
-      return false;
-    }
-  };
+  const isTrustedSiteUrl = (url: string) => isSafeTrustedSiteUrl(url);
 
   const checkRealBalance = () => {
     if (checkingRef.current || isSyncing || isCharging) return;

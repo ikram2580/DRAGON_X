@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Lock, ShieldCheck } from 'lucide-react';
-import { getDigitBallSrc, TELEGRAM_URL } from '../utils/signalEngine';
+import { getDigitBallSrc, isSafeTelegramUrl, TELEGRAM_URL } from '../utils/signalEngine';
 import { LivingDragonOverlay } from './LivingDragonOverlay';
 
 interface DragonSignalHudProps {
@@ -378,9 +378,9 @@ export function DragonSignalHud({
 
               {/* Icon-only Telegram Support Link (no visible username) */}
               <a
-                href={TELEGRAM_URL}
+                href={isSafeTelegramUrl(TELEGRAM_URL) ? TELEGRAM_URL : '#'}
                 target="_blank"
-                rel="noopener noreferrer"
+                rel="noopener noreferrer nofollow"
                 onPointerDown={(e) => e.stopPropagation()}
                 aria-label="Telegram Support"
                 className="absolute bottom-1.5 right-1.5 z-[10] w-[20px] h-[20px] rounded-full grid place-items-center border border-[#7dd3fc]/65 bg-[#0c1c2e]/85 hover:bg-[#14304d]/95 transition-colors cursor-pointer"
