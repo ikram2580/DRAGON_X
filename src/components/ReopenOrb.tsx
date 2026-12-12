@@ -1,12 +1,71 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { SignalResult } from '../utils/signalEngine';
 
 interface ReopenOrbProps {
   visible: boolean;
-  displayedNumber: number | null;
+  activeSignal: SignalResult | null;
   onReopen: (orbEl: HTMLButtonElement | null) => void;
 }
 
-export function ReopenOrb({ visible, displayedNumber, onReopen }: ReopenOrbProps) {
+function getOrbColorStyle(signal: SignalResult | null) {
+  if (signal?.sureShot === 'RED') {
+    return {
+      border: '1px solid rgba(244, 63, 94, 0.78)',
+      glow: '0 0 18px rgba(244, 63, 94, 0.45)',
+      arc: 'conic-gradient(from 0deg, transparent 0deg, transparent 155deg, #be123c 235deg, #f43f5e 315deg, #fff1f2 360deg)',
+      text: signal.color === 'VIOLET' ? 'text-purple-300' : 'text-rose-300',
+      tag: 'RED',
+    };
+  }
+  if (signal?.sureShot === 'GREEN') {
+    return {
+      border: '1px solid rgba(34, 197, 94, 0.78)',
+      glow: '0 0 18px rgba(34, 197, 94, 0.45)',
+      arc: 'conic-gradient(from 0deg, transparent 0deg, transparent 155deg, #15803d 235deg, #22c55e 315deg, #f0fdf4 360deg)',
+      text: signal.color === 'VIOLET' ? 'text-purple-300' : 'text-emerald-300',
+      tag: 'GRN',
+    };
+  }
+  if (signal?.sureShot === 'SMALL') {
+    const digitText =
+      signal.color === 'GREEN'
+        ? 'text-emerald-300'
+        : signal.color === 'RED'
+          ? 'text-rose-300'
+          : 'text-purple-300';
+    return {
+      border: '1px solid rgba(56, 189, 248, 0.78)',
+      glow: '0 0 18px rgba(56, 189, 248, 0.45)',
+      arc: 'conic-gradient(from 0deg, transparent 0deg, transparent 155deg, #0284c7 235deg, #38bdf8 315deg, #f0f9ff 360deg)',
+      text: digitText,
+      tag: 'SML',
+    };
+  }
+  if (signal?.sureShot === 'BIG') {
+    const digitText =
+      signal.color === 'GREEN'
+        ? 'text-emerald-300'
+        : signal.color === 'RED'
+          ? 'text-rose-300'
+          : 'text-purple-300';
+    return {
+      border: '1px solid rgba(20, 184, 166, 0.78)',
+      glow: '0 0 18px rgba(20, 184, 166, 0.45)',
+      arc: 'conic-gradient(from 0deg, transparent 0deg, transparent 155deg, #0f766e 235deg, #2dd4bf 315deg, #f0fdfa 360deg)',
+      text: digitText,
+      tag: 'BIG',
+    };
+  }
+  return {
+    border: '1px solid rgba(255, 255, 255, 0.22)',
+    glow: '0 0 14px rgba(0, 0, 0, 0.7)',
+    arc: 'conic-gradient(from 0deg, transparent 0deg, transparent 140deg, #38bdf8 210deg, #fb7185 280deg, #34d399 340deg, #ffffff 360deg)',
+    text: 'text-slate-100',
+    tag: 'APEX',
+  };
+}
+
+export function ReopenOrb({ visible, activeSignal, onReopen }: ReopenOrbProps) {
   const orbRef = useRef<HTMLButtonElement | null>(null);
   const posRef = useRef({ x: -1, y: -1 });
   const [isDragging, setIsDragging] = useState(false);
@@ -27,8 +86,8 @@ export function ReopenOrb({ visible, displayedNumber, onReopen }: ReopenOrbProps
     const w = window.innerWidth;
     const h = window.innerHeight;
     return {
-      x: Math.min(Math.max(8, x), Math.max(8, w - 64)),
-      y: Math.min(Math.max(8, y), Math.max(8, h - 64)),
+      x: Math.min(Math.max(8, x), Math.max(8, w - 48)),
+      y: Math.min(Math.max(8, y), Math.max(8, h - 48)),
     };
   };
 
@@ -40,10 +99,9 @@ export function ReopenOrb({ visible, displayedNumber, onReopen }: ReopenOrbProps
 
   const initPos = () => {
     const w = window.innerWidth;
-    const h = window.innerHeight;
     if (posRef.current.x < 0 || posRef.current.y < 0) {
-      posRef.current.x = w - 72;
-      posRef.current.y = h - 84;
+      posRef.current.x = w - 52;
+      posRef.current.y = 76;
     }
     const clamped = clampPos(posRef.current.x, posRef.current.y);
     posRef.current = clamped;
@@ -127,6 +185,8 @@ export function ReopenOrb({ visible, displayedNumber, onReopen }: ReopenOrbProps
     onReopen(orbRef.current);
   };
 
+  const orbStyle = getOrbColorStyle(activeSignal);
+
   return (
     <button
       ref={orbRef}
@@ -137,29 +197,57 @@ export function ReopenOrb({ visible, displayedNumber, onReopen }: ReopenOrbProps
       onPointerUp={finishDrag}
       onPointerCancel={finishDrag}
       onClick={handleClick}
-      aria-label="Show current result and reopen panel"
-      className="fixed left-0 top-0 z-[9999] w-[56px] h-[56px] p-0 border-0 rounded-full bg-transparent cursor-grab active:cursor-grabbing touch-none select-none will-change-transform"
+      aria-label="Open APEX Signal panel"
+      className="fixed left-0 top-0 z-[9999] w-[40px] h-[40px] p-0 border-0 rounded-full bg-transparent cursor-grab active:cursor-grabbing touch-none select-none will-change-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
     >
       <div
-        className="reopen-orb reopen-orb-bob relative w-full h-full rounded-full overflow-hidden flex items-center justify-center text-white bg-[#10090d]"
-        style={{ animationPlayState: isDragging ? 'paused' : 'running' }}
+        className="reopen-bezel relative w-full h-full rounded-full overflow-hidden flex items-center justify-center"
+        style={{
+          border: orbStyle.border,
+          boxShadow: `0 8px 20px rgba(0, 0, 0, 0.8), ${orbStyle.glow}, inset 0 1px 0 rgba(255, 255, 255, 0.24)`,
+        }}
       >
-        <img
-          src={`${import.meta.env.BASE_URL}assets/nexo/mascot.jpg`}
-          alt="NEXO mascot"
-          draggable={false}
-          className="relative z-[2] w-[44px] h-[44px] rounded-full object-cover border-2 border-[#ffe0f0]/90 shadow-[0_0_12px_rgba(255,92,168,0.7)] pointer-events-none"
-        />
-        <span
-          id="fabNum"
-          className="absolute right-[1px] bottom-[1px] z-[3] w-[20px] h-[20px] rounded-full grid place-items-center text-[11px] font-black leading-none text-white border-[1.5px] border-[#fff0f8] pointer-events-none"
+        <div
+          aria-hidden="true"
+          className="reopen-bezel-arc absolute inset-0 rounded-full pointer-events-none"
           style={{
-            background: 'linear-gradient(145deg, #ff86ca, #c41c6c)',
-            boxShadow: '0 2px 6px #080609',
+            background: orbStyle.arc,
+            animationPlayState: isDragging ? 'paused' : 'running',
           }}
-        >
-          {displayedNumber !== null ? displayedNumber : '₹'}
-        </span>
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-[2px] left-[6px] right-[6px] h-[10px] rounded-full"
+          style={{
+            background:
+              'linear-gradient(180deg, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0) 100%)',
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-[3px] rounded-full border border-amber-300/25"
+        />
+        <div className="relative z-10 flex flex-col items-center justify-center leading-none">
+          {activeSignal ? (
+            <>
+              <span className={`font-mono-tabular text-[15px] font-extrabold ${orbStyle.text}`}>
+                {activeSignal.singleNum}
+              </span>
+              <span className="font-signal-display text-[8px] font-extrabold tracking-widest text-amber-100 mt-0.5">
+                {orbStyle.tag}
+              </span>
+            </>
+          ) : (
+            <svg viewBox="0 0 24 24" className="w-4 h-4 text-amber-300" fill="none">
+              <path
+                d="M4 13L7.5 6L12 9.5L16.5 6L20 13L15.5 18.5L12 16L8.5 18.5L4 13Z"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinejoin="round"
+              />
+            </svg>
+          )}
+        </div>
       </div>
     </button>
   );

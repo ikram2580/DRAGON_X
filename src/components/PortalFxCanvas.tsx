@@ -1,8 +1,19 @@
 import { useEffect, useImperativeHandle, useRef, forwardRef } from 'react';
+import { SureShotValue } from '../utils/signalEngine';
 
 export interface PortalFxHandle {
-  triggerBurst: (x: number, y: number, count?: number, big?: boolean) => void;
-  triggerDeepPortalReveal: (stageEl: HTMLElement | null, onComplete: () => void) => void;
+  triggerBurst: (
+    x: number,
+    y: number,
+    count?: number,
+    big?: boolean,
+    accent?: SureShotValue
+  ) => void;
+  triggerDeepPortalReveal: (
+    stageEl: HTMLElement | null,
+    onComplete: () => void,
+    accent?: SureShotValue
+  ) => void;
 }
 
 interface Spark {
@@ -43,12 +54,21 @@ function makeGlowSprite(c1: string, c2: string): HTMLCanvasElement {
   if (!g) return c;
   const grad = g.createRadialGradient(18, 18, 1, 18, 18, 18);
   grad.addColorStop(0, '#ffffff');
-  grad.addColorStop(0.28, c1);
-  grad.addColorStop(0.65, c2);
+  grad.addColorStop(0.3, c1);
+  grad.addColorStop(0.68, c2);
   grad.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = grad;
   g.fillRect(0, 0, 36, 36);
   return c;
+}
+
+type SpritePalette = Record<SureShotValue, [HTMLCanvasElement, HTMLCanvasElement]>;
+
+function getShockColor(accent: SureShotValue): string {
+  if (accent === 'RED') return '#fb7185';
+  if (accent === 'SMALL') return '#38bdf8';
+  if (accent === 'BIG') return '#2dd4bf';
+  return '#4ade80';
 }
 
 export const PortalFxCanvas = forwardRef<PortalFxHandle>((_, ref) => {
@@ -56,6 +76,7 @@ export const PortalFxCanvas = forwardRef<PortalFxHandle>((_, ref) => {
   const sparksRef = useRef<Spark[]>([]);
   const shockwavesRef = useRef<Shockwave[]>([]);
   const spritesRef = useRef<HTMLCanvasElement[]>([]);
+  const paletteRef = useRef<SpritePalette | null>(null);
   const timersRef = useRef<number[]>([]);
 
   useEffect(() => {
@@ -64,11 +85,23 @@ export const PortalFxCanvas = forwardRef<PortalFxHandle>((_, ref) => {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    spritesRef.current = [
-      makeGlowSprite('rgba(255, 92, 168, 0.96)', 'rgba(255, 92, 168, 0.36)'),
-      makeGlowSprite('rgba(255, 184, 220, 0.96)', 'rgba(255, 150, 204, 0.36)'),
-      makeGlowSprite('rgba(255, 240, 248, 0.96)', 'rgba(196, 36, 114, 0.32)'),
-    ];
+    const greenA = makeGlowSprite('rgba(34, 197, 94, 0.96)', 'rgba(34, 197, 94, 0.28)');
+    const greenB = makeGlowSprite('rgba(74, 222, 128, 0.96)', 'rgba(16, 185, 129, 0.26)');
+    const redA = makeGlowSprite('rgba(244, 63, 94, 0.96)', 'rgba(244, 63, 94, 0.28)');
+    const redB = makeGlowSprite('rgba(251, 113, 133, 0.96)', 'rgba(251, 113, 133, 0.26)');
+    const smallA = makeGlowSprite('rgba(56, 189, 248, 0.96)', 'rgba(56, 189, 248, 0.28)');
+    const smallB = makeGlowSprite('rgba(125, 211, 252, 0.96)', 'rgba(14, 165, 233, 0.26)');
+    const bigA = makeGlowSprite('rgba(20, 184, 166, 0.96)', 'rgba(20, 184, 166, 0.28)');
+    const bigB = makeGlowSprite('rgba(45, 212, 191, 0.96)', 'rgba(16, 185, 129, 0.26)');
+    const platinum = makeGlowSprite('rgba(241, 245, 249, 0.92)', 'rgba(148, 163, 184, 0.22)');
+
+    spritesRef.current = [bigA, smallA, platinum];
+    paletteRef.current = {
+      BIG: [bigA, bigB],
+      SMALL: [smallA, smallB],
+      GREEN: [greenA, greenB],
+      RED: [redA, redB],
+    };
 
     let W = 0;
     let H = 0;
@@ -86,41 +119,41 @@ export const PortalFxCanvas = forwardRef<PortalFxHandle>((_, ref) => {
     window.addEventListener('resize', resize);
     resize();
 
-    const ambCount = W < 600 ? 30 : 50;
+    const ambCount = W < 600 ? 14 : 22;
     const ambSparks: AmbSpark[] = Array.from({ length: ambCount }, (_, i) => ({
       x: Math.random() * W,
       y: Math.random() * H,
-      vx: (Math.random() - 0.5) * 0.8,
-      vy: (Math.random() - 0.5) * 0.8 - 0.22,
-      size: Math.random() * 11 + 5,
-      alpha: Math.random() * 0.55 + 0.2,
+      vx: (Math.random() - 0.5) * 0.42,
+      vy: (Math.random() - 0.5) * 0.42 - 0.12,
+      size: Math.random() * 6 + 4,
+      alpha: Math.random() * 0.25 + 0.08,
       ph: Math.random() * 6.28,
       sprite: spritesRef.current[i % spritesRef.current.length],
     }));
 
     const onPointerDown = (e: PointerEvent) => {
       const sprites = spritesRef.current;
-      for (let i = 0; i < 16; i++) {
+      for (let i = 0; i < 6; i++) {
         const ang = Math.random() * Math.PI * 2;
-        const spd = Math.random() * 5.6 + 1.8;
+        const spd = Math.random() * 3.5 + 1.1;
         sparksRef.current.push({
           x: e.clientX,
           y: e.clientY,
           vx: Math.cos(ang) * spd,
           vy: Math.sin(ang) * spd,
-          size: Math.random() * 12 + 6,
-          alpha: 1,
-          decay: Math.random() * 0.028 + 0.018,
+          size: Math.random() * 7 + 4,
+          alpha: 0.78,
+          decay: Math.random() * 0.03 + 0.024,
           sprite: sprites[i % sprites.length],
         });
       }
       shockwavesRef.current.push({
         x: e.clientX,
         y: e.clientY,
-        r: 5,
-        maxR: 68,
-        alpha: 0.85,
-        color: '#ff74b8',
+        r: 4,
+        maxR: 38,
+        alpha: 0.55,
+        color: '#94a3b8',
       });
     };
 
@@ -141,7 +174,7 @@ export const PortalFxCanvas = forwardRef<PortalFxHandle>((_, ref) => {
         if (m.y > H + 20) m.y = -20;
         if (m.x < -20) m.x = W + 20;
         if (m.x > W + 20) m.x = -20;
-        ctx.globalAlpha = m.alpha * (0.65 + 0.35 * Math.sin(tick * 0.05 + m.ph));
+        ctx.globalAlpha = m.alpha * (0.65 + 0.35 * Math.sin(tick * 0.04 + m.ph));
         ctx.drawImage(m.sprite, m.x - m.size / 2, m.y - m.size / 2, m.size, m.size);
       }
 
@@ -150,8 +183,8 @@ export const PortalFxCanvas = forwardRef<PortalFxHandle>((_, ref) => {
         const s = sparks[i];
         s.x += s.vx;
         s.y += s.vy;
-        s.vx *= 0.955;
-        s.vy *= 0.955;
+        s.vx *= 0.95;
+        s.vy *= 0.95;
         s.alpha -= s.decay;
         if (s.alpha <= 0.02) {
           sparks.splice(i, 1);
@@ -164,7 +197,7 @@ export const PortalFxCanvas = forwardRef<PortalFxHandle>((_, ref) => {
       const shockwaves = shockwavesRef.current;
       for (let i = shockwaves.length - 1; i >= 0; i--) {
         const w = shockwaves[i];
-        w.r += 3.4;
+        w.r += 3.1;
         w.alpha = 1 - w.r / w.maxR;
         if (w.alpha <= 0.02) {
           shockwaves.splice(i, 1);
@@ -172,7 +205,7 @@ export const PortalFxCanvas = forwardRef<PortalFxHandle>((_, ref) => {
         }
         ctx.globalAlpha = w.alpha;
         ctx.strokeStyle = w.color;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.arc(w.x, w.y, w.r, 0, Math.PI * 2);
         ctx.stroke();
@@ -190,54 +223,59 @@ export const PortalFxCanvas = forwardRef<PortalFxHandle>((_, ref) => {
     };
   }, []);
 
-  const triggerBurst = (x: number, y: number, count = 24, big = false) => {
-    const sprites = spritesRef.current;
+  const triggerBurst = (
+    x: number,
+    y: number,
+    count = 18,
+    big = false,
+    accent: SureShotValue = 'BIG'
+  ) => {
+    const palette = paletteRef.current;
+    const sprites = palette
+      ? [...palette[accent], spritesRef.current[2]]
+      : spritesRef.current;
     if (!sprites.length) return;
+
     for (let i = 0; i < count; i++) {
       const ang = Math.random() * Math.PI * 2;
-      const spd = Math.random() * (big ? 8.5 : 5.8) + 2;
+      const spd = Math.random() * (big ? 5.2 : 3.8) + 1.3;
       sparksRef.current.push({
         x,
         y,
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd,
-        size: Math.random() * (big ? 16 : 12) + 6,
-        alpha: 1,
-        decay: Math.random() * 0.028 + 0.016,
+        size: Math.random() * (big ? 10 : 7) + 4,
+        alpha: 0.95,
+        decay: Math.random() * 0.026 + 0.019,
         sprite: sprites[i % sprites.length],
       });
     }
-    shockwavesRef.current.push({
-      x,
-      y,
-      r: 5,
-      maxR: big ? 125 : 70,
-      alpha: 0.9,
-      color: '#ff5ca8',
-    });
+    const shockColor = getShockColor(accent);
     shockwavesRef.current.push({
       x,
       y,
       r: 4,
-      maxR: big ? 158 : 92,
-      alpha: 0.75,
-      color: '#ffb8dc',
+      maxR: big ? 76 : 48,
+      alpha: 0.85,
+      color: shockColor,
     });
-    if (big) {
-      shockwavesRef.current.push({
-        x,
-        y,
-        r: 3,
-        maxR: 185,
-        alpha: 0.6,
-        color: '#ffffff',
-      });
-    }
+    shockwavesRef.current.push({
+      x,
+      y,
+      r: 3,
+      maxR: big ? 104 : 64,
+      alpha: 0.6,
+      color: '#f8fafc',
+    });
   };
 
   useImperativeHandle(ref, () => ({
     triggerBurst,
-    triggerDeepPortalReveal(stageEl: HTMLElement | null, onComplete: () => void) {
+    triggerDeepPortalReveal(
+      stageEl: HTMLElement | null,
+      onComplete: () => void,
+      accent: SureShotValue = 'BIG'
+    ) {
       if (!stageEl) {
         onComplete();
         return;
@@ -245,36 +283,50 @@ export const PortalFxCanvas = forwardRef<PortalFxHandle>((_, ref) => {
       const r = stageEl.getBoundingClientRect();
       const cx = r.left + r.width / 2;
       const cy = r.top + r.height / 2;
-      const sprites = spritesRef.current;
+      const emitterY = r.top - 72;
+      const palette = paletteRef.current;
+      const sprites = palette
+        ? [...palette[accent], spritesRef.current[2]]
+        : spritesRef.current;
+      const shockColor = getShockColor(accent);
 
-      for (let wave = 0; wave < 2; wave++) {
+      // Focused light stream matching the signal's true color descending from top crest into stage center
+      for (let wave = 0; wave < 4; wave++) {
         const id = window.setTimeout(() => {
-          for (let p = 0; p < 18; p++) {
-            const ang = (p / 18) * Math.PI * 2 + wave * 0.4;
-            const dist = 84 + Math.random() * 24;
-            const sx = cx + Math.cos(ang) * dist;
-            const sy = cy + Math.sin(ang) * dist;
-            if (sprites.length) {
-              sparksRef.current.push({
-                x: sx,
-                y: sy,
-                vx: (cx - sx) * 0.065,
-                vy: (cy - sy) * 0.065,
-                size: 13,
-                alpha: 0.95,
-                decay: 0.022,
-                sprite: sprites[p % sprites.length],
-              });
-            }
+          if (!sprites.length) return;
+          for (let f = 0; f < 7; f++) {
+            const offset = (Math.random() - 0.5) * 10;
+            sparksRef.current.push({
+              x: cx + offset,
+              y: emitterY + Math.random() * 8,
+              vx: -offset * 0.025,
+              vy: 4.8 + Math.random() * 2.2,
+              size: 7 + Math.random() * 5,
+              alpha: 0.96,
+              decay: 0.028,
+              sprite: sprites[f % sprites.length],
+            });
           }
-        }, wave * 240);
+        }, wave * 95);
         timersRef.current.push(id);
       }
 
+      const strikeId = window.setTimeout(() => {
+        shockwavesRef.current.push({
+          x: cx,
+          y: cy,
+          r: 4,
+          maxR: 60,
+          alpha: 0.9,
+          color: shockColor,
+        });
+      }, 360);
+      timersRef.current.push(strikeId);
+
       const endId = window.setTimeout(() => {
-        triggerBurst(cx, cy, 44, true);
+        triggerBurst(cx, cy, 24, true, accent);
         onComplete();
-      }, 660);
+      }, 520);
       timersRef.current.push(endId);
     },
   }));

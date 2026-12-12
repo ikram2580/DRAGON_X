@@ -5,18 +5,17 @@ import {
   isSafeTrustedSiteUrl,
 } from '../utils/signalEngine';
 
-interface Bubble {
+interface NodeDot {
   x: number;
   y: number;
   r: number;
   vy: number;
-  amp: number;
-  sp: number;
-  ph: number;
+  vx: number;
   a: number;
+  ph: number;
 }
 
-interface Ping {
+interface PulseRing {
   x: number;
   y: number;
   r: number;
@@ -24,37 +23,36 @@ interface Ping {
 }
 
 export function BackgroundLayer() {
-  const bubbleCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const ambientCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
-    const cv = bubbleCanvasRef.current;
+    const cv = ambientCanvasRef.current;
     if (!cv) return;
     const ctx = cv.getContext('2d');
     if (!ctx) return;
 
     let W = 0;
     let H = 0;
-    let bubbles: Bubble[] = [];
-    const pings: Ping[] = [];
-    let nextPing = 24;
+    let nodes: NodeDot[] = [];
+    const pulses: PulseRing[] = [];
+    let nextPulse = 36;
     let rafId = 0;
-    const count = window.innerWidth < 600 ? 22 : 42;
+    const count = window.innerWidth < 600 ? 18 : 34;
 
-    const makeBubble = (initial: boolean): Bubble => ({
+    const makeNode = (initial: boolean): NodeDot => ({
       x: Math.random() * W,
-      y: initial ? Math.random() * H : H + 20,
-      r: Math.random() * 8 + 3,
-      vy: Math.random() * 0.75 + 0.28,
-      amp: Math.random() * 12 + 4,
-      sp: Math.random() * 0.03 + 0.01,
-      ph: Math.random() * 6.28,
-      a: Math.random() * 0.35 + 0.22,
+      y: initial ? Math.random() * H : H + 16,
+      r: Math.random() * 1.8 + 0.8,
+      vy: Math.random() * 0.45 + 0.16,
+      vx: (Math.random() - 0.5) * 0.2,
+      a: Math.random() * 0.28 + 0.12,
+      ph: Math.random() * Math.PI * 2,
     });
 
     const resize = () => {
       W = cv.width = window.innerWidth;
       H = cv.height = window.innerHeight;
-      bubbles = Array.from({ length: count }, () => makeBubble(true));
+      nodes = Array.from({ length: count }, () => makeNode(true));
     };
 
     window.addEventListener('resize', resize);
@@ -67,50 +65,39 @@ export function BackgroundLayer() {
       t++;
       ctx.clearRect(0, 0, W, H);
 
-      for (let i = 0; i < bubbles.length; i++) {
-        const b = bubbles[i];
-        b.y -= b.vy;
-        const x = b.x + Math.sin(t * b.sp + b.ph) * b.amp;
-        if (b.y < -20) {
-          bubbles[i] = makeBubble(false);
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
+        n.y -= n.vy;
+        n.x += n.vx;
+        if (n.y < -16 || n.x < -16 || n.x > W + 16) {
+          nodes[i] = makeNode(false);
           continue;
         }
-        const fade = Math.min(1, b.y / (H * 0.2));
-        ctx.globalAlpha = b.a * fade;
-        ctx.fillStyle = 'rgba(255, 118, 190, 0.12)';
+        const fade = Math.min(1, n.y / (H * 0.18));
+        const twinkle = 0.65 + 0.35 * Math.sin(t * 0.04 + n.ph);
+        ctx.globalAlpha = n.a * fade * twinkle;
+        ctx.fillStyle = i % 3 === 0 ? '#34d399' : '#cbd5e1';
         ctx.beginPath();
-        ctx.arc(x, b.y, b.r, 0, Math.PI * 2);
+        ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
         ctx.fill();
-
-        ctx.strokeStyle = '#ff74b8';
-        ctx.lineWidth = 1.1;
-        ctx.beginPath();
-        ctx.arc(x, b.y, b.r, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.strokeStyle = '#fff0f8';
-        ctx.lineWidth = 1.1;
-        ctx.beginPath();
-        ctx.arc(x, b.y, b.r * 0.6, Math.PI * 1.1, Math.PI * 1.5);
-        ctx.stroke();
       }
 
-      if (--nextPing <= 0) {
-        pings.push({ x: Math.random() * W, y: Math.random() * H, r: 2, life: 1 });
-        nextPing = 42 + Math.random() * 70;
+      if (--nextPulse <= 0) {
+        pulses.push({ x: Math.random() * W, y: Math.random() * H, r: 2, life: 1 });
+        nextPulse = 60 + Math.random() * 90;
       }
 
-      for (let i = pings.length - 1; i >= 0; i--) {
-        const p = pings[i];
-        p.r += 1.5;
-        p.life -= 0.016;
+      for (let i = pulses.length - 1; i >= 0; i--) {
+        const p = pulses[i];
+        p.r += 1.25;
+        p.life -= 0.014;
         if (p.life <= 0) {
-          pings.splice(i, 1);
+          pulses.splice(i, 1);
           continue;
         }
-        ctx.globalAlpha = p.life * 0.65;
-        ctx.strokeStyle = '#ffb8dc';
-        ctx.lineWidth = 1.3;
+        ctx.globalAlpha = p.life * 0.28;
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
         ctx.stroke();
@@ -134,7 +121,7 @@ export function BackgroundLayer() {
         className="fixed inset-0 z-0 pointer-events-none"
         style={{
           background:
-            'radial-gradient(ellipse 75% 65% at 50% 45%, rgba(88, 22, 58, 0.45), rgba(14, 7, 13, 0.96) 72%, #09070a 100%)',
+            'radial-gradient(ellipse 80% 70% at 50% 42%, rgba(16, 185, 129, 0.12), rgba(7, 10, 15, 0.96) 72%, #070a0f 100%)',
         }}
       />
       <iframe
@@ -142,7 +129,7 @@ export function BackgroundLayer() {
         title="Website background"
         src={isSafeTrustedSiteUrl(SITE_BACKGROUND_URL) ? SITE_BACKGROUND_URL : 'about:blank'}
         sandbox={SAFE_IFRAME_SANDBOX}
-        referrerPolicy="no-referrer"
+        referrerPolicy="strict-origin-when-cross-origin"
         allow="autoplay; clipboard-read; clipboard-write; fullscreen"
         loading="eager"
         className="fixed inset-0 w-screen h-[100dvh] border-0 z-[1] bg-transparent pointer-events-auto"
@@ -156,13 +143,21 @@ export function BackgroundLayer() {
           className="absolute inset-0"
           style={{
             background:
-              'radial-gradient(ellipse 85% 75% at 50% 45%, transparent 35%, rgba(9, 7, 10, 0.52) 100%)',
+              'radial-gradient(ellipse 90% 80% at 50% 45%, transparent 42%, rgba(7, 10, 15, 0.48) 100%)',
           }}
         />
-        <div className="bg-hex-mask absolute inset-0 overflow-hidden">
-          <i className="bg-hex-pattern block absolute left-0 right-0 -top-[98px] h-[calc(100%+98px)]" />
+        <div
+          className="absolute inset-0 overflow-hidden opacity-45"
+          style={{
+            WebkitMaskImage:
+              'radial-gradient(ellipse 85% 75% at 50% 48%, rgba(0, 0, 0, 0.7) 10%, transparent 80%)',
+            maskImage:
+              'radial-gradient(ellipse 85% 75% at 50% 48%, rgba(0, 0, 0, 0.7) 10%, transparent 80%)',
+          }}
+        >
+          <div className="bg-precision-grid absolute left-0 right-0 -top-[48px] h-[calc(100%+48px)]" />
         </div>
-        <canvas ref={bubbleCanvasRef} className="absolute inset-0 w-full h-full" />
+        <canvas ref={ambientCanvasRef} className="absolute inset-0 w-full h-full" />
       </div>
     </>
   );
